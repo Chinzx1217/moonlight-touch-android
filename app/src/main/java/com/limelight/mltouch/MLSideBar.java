@@ -78,7 +78,7 @@ public class MLSideBar extends FrameLayout {
     private final Runnable releaseAlt = () -> {
         if (altHeld) {
             altHeld = false;
-            input.key(0xA4, false, (byte) 0);
+            MLSideBar.this.input.key(0xA4, false, (byte) 0);
         }
     };
 

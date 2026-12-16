@@ -17,7 +17,7 @@
     <string name="ml_custom_title">自定义屏幕按键</string>
     <string name="ml_custom_summary">在任何操作方式下显示自己添加的键盘 / 鼠标 / 手柄按键（默认关闭）</string>
     <string name="ml_edit_custom_title">编辑自定义按键</string>
-    <string name="ml_edit_custom_summary">添加、拖动、删除按键。串流中也可从屏幕右边缘滑出的面板进入</string>
+    <string name="ml_edit_custom_summary">添加、拖动、删除按键。串流中也可从屏幕边缘的小把手滑出侧边栏进入</string>
 
     <string-array name="ml_default_mode_names">
         <item>每次询问</item>
@@ -45,5 +45,54 @@
     <string-array name="ml_tap_values" translatable="false">
         <item>trackpad</item>
         <item>direct</item>
+    </string-array>
+    <string name="ml_res_follow_title">串流分辨率</string>
+    <string name="ml_pad_type_title">屏幕手柄 / 自定义手柄键的类型</string>
+    <string name="ml_ultra_low_title">超低延迟模式（音游）</string>
+    <string name="ml_ultra_low_summary">画面一解码就显示（只留最新一帧），声音缓冲最小，固定 60 FPS，画质不变。默认关闭</string>
+    <string name="ml_gyro_mode_title">陀螺仪</string>
+    <string name="ml_gyro_sens_title">陀螺仪瞄准：灵敏度</string>
+    <string name="ml_gyro_sens_summary">转动手机时鼠标移动的快慢</string>
+    <string name="ml_gyro_invert_title">陀螺仪瞄准：上下反转</string>
+    <string name="ml_perf_on_title">性能显示</string>
+    <string name="ml_perf_on_summary">串流时在左上角显示延迟、帧率等（每秒更新一次）。默认关闭，下面可逐项选择</string>
+    <string name="ml_perf_item_0">性能显示：网络延迟</string>
+    <string name="ml_perf_item_1">性能显示：电脑处理延迟</string>
+    <string name="ml_perf_item_2">性能显示：设备延迟</string>
+    <string name="ml_perf_item_3">性能显示：估算总延迟</string>
+    <string name="ml_perf_item_4">性能显示：电脑 FPS</string>
+    <string name="ml_perf_item_5">性能显示：设备 FPS</string>
+    <string name="ml_perf_item_6">性能显示：丢帧比例</string>
+    <string name="ml_perf_item_7">性能显示：分辨率 / 码率</string>
+
+    <string-array name="ml_res_follow_names">
+        <item>按上面的设置</item>
+        <item>跟随本机屏幕</item>
+        <item>跟随电脑 1920×1080</item>
+    </string-array>
+    <string-array name="ml_res_follow_values" translatable="false">
+        <item>0</item>
+        <item>1</item>
+        <item>2</item>
+    </string-array>
+
+    <string-array name="ml_pad_type_names">
+        <item>Xbox · XInput（默认）</item>
+        <item>PlayStation · DirectInput</item>
+    </string-array>
+    <string-array name="ml_pad_type_values" translatable="false">
+        <item>xbox</item>
+        <item>ps</item>
+    </string-array>
+
+    <string-array name="ml_gyro_mode_names">
+        <item>关闭</item>
+        <item>陀螺仪瞄准（转动手机 = 移动鼠标，原神等可用）</item>
+        <item>手柄体感（PlayStation 手柄的陀螺仪 / 加速度）</item>
+    </string-array>
+    <string-array name="ml_gyro_mode_values" translatable="false">
+        <item>0</item>
+        <item>1</item>
+        <item>2</item>
     </string-array>
 </resources>

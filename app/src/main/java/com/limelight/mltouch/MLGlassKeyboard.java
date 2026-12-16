@@ -1,0 +1,228 @@
+package com.limelight.mltouch;
+
+import android.annotation.SuppressLint;
+import android.content.Context;
+import android.graphics.Canvas;
+import android.graphics.Color;
+import android.graphics.Paint;
+import android.graphics.RectF;
+import android.util.SparseIntArray;
+import android.view.MotionEvent;
+import android.view.View;
+
+import java.util.HashSet;
+import java.util.Set;
+
+/**
+ * ML Touch: a see-through full keyboard over the bottom of the stream. Keys stay down
+ * as long as the finger stays on them (games can use it), several at once.
+ * Shift / Ctrl / Alt / Win latch: tap one, the next key gets it (tap again to unlatch).
+ */
+@SuppressLint("ViewConstructor")
+public class MLGlassKeyboard extends View {
+    private static final Object[][][] ROWS = {
+            {{"Esc", 0x1B, 1f}, {"1", 0x31, 1f}, {"2", 0x32, 1f}, {"3", 0x33, 1f}, {"4", 0x34, 1f}, {"5", 0x35, 1f}, {"6", 0x36, 1f}, {"7", 0x37, 1f}, {"8", 0x38, 1f}, {"9", 0x39, 1f}, {"0", 0x30, 1f}, {"-", 0xBD, 1f}, {"=", 0xBB, 1f}, {"⌫", 0x08, 1.5f}},
+            {{"Tab", 0x09, 1.5f}, {"Q", 0x51, 1f}, {"W", 0x57, 1f}, {"E", 0x45, 1f}, {"R", 0x52, 1f}, {"T", 0x54, 1f}, {"Y", 0x59, 1f}, {"U", 0x55, 1f}, {"I", 0x49, 1f}, {"O", 0x4F, 1f}, {"P", 0x50, 1f}, {"[", 0xDB, 1f}, {"]", 0xDD, 1f}, {"\\", 0xDC, 1f}},
+            {{"Caps", 0x14, 1.75f}, {"A", 0x41, 1f}, {"S", 0x53, 1f}, {"D", 0x44, 1f}, {"F", 0x46, 1f}, {"G", 0x47, 1f}, {"H", 0x48, 1f}, {"J", 0x4A, 1f}, {"K", 0x4B, 1f}, {"L", 0x4C, 1f}, {";", 0xBA, 1f}, {"'", 0xDE, 1f}, {"Enter", 0x0D, 1.75f}},
+            {{"Shift", 0xA0, 2.25f}, {"Z", 0x5A, 1f}, {"X", 0x58, 1f}, {"C", 0x43, 1f}, {"V", 0x56, 1f}, {"B", 0x42, 1f}, {"N", 0x4E, 1f}, {"M", 0x4D, 1f}, {",", 0xBC, 1f}, {".", 0xBE, 1f}, {"/", 0xBF, 1f}, {"↑", 0x26, 1f}, {"Del", 0x2E, 1.25f}},
+            {{"Ctrl", 0xA2, 1.5f}, {"Win", 0x5B, 1.25f}, {"Alt", 0xA4, 1.25f}, {"空格", 0x20, 5.5f}, {"←", 0x25, 1f}, {"↓", 0x28, 1f}, {"→", 0x27, 1f}, {"收起", 0, 1.5f}},
+    };
+
+    private final MLInput input;
+    private final Runnable onClose;
+    private final int count;
+    private final String[] names;
+    private final int[] codes;
+    private final RectF[] rects;
+    private final boolean[] lit;
+    private final SparseIntArray fingers = new SparseIntArray(); // pointer id -> key index
+    private final Set<Integer> latched = new HashSet<>();
+    private final Paint fill = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint stroke = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint text = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final float density;
+
+    public MLGlassKeyboard(Context c, MLInput input, Runnable onClose) {
+        super(c);
+        this.input = input;
+        this.onClose = onClose;
+        density = c.getResources().getDisplayMetrics().density;
+        int n = 0;
+        for (Object[][] row : ROWS) {
+            n += row.length;
+        }
+        count = n;
+        names = new String[n];
+        codes = new int[n];
+        rects = new RectF[n];
+        lit = new boolean[n];
+        int i = 0;
+        for (Object[][] row : ROWS) {
+            for (Object[] k : row) {
+                names[i] = (String) k[0];
+                codes[i] = (Integer) k[1];
+                rects[i] = new RectF();
+                i++;
+            }
+        }
+        stroke.setStyle(Paint.Style.STROKE);
+        stroke.setStrokeWidth(density);
+        stroke.setColor(Color.argb(89, 255, 255, 255));
+        text.setColor(Color.argb(235, 255, 255, 255));
+        text.setTextAlign(Paint.Align.CENTER);
+        setBackgroundColor(Color.argb(56, 0, 0, 0));
+    }
+
+    @Override
+    protected void onSizeChanged(int w, int h, int ow, int oh) {
+        float pad = 6 * density, gap = 5 * density;
+        float rowH = (h - pad * 2 - gap * (ROWS.length - 1)) / ROWS.length;
+        int index = 0;
+        for (int r = 0; r < ROWS.length; r++) {
+            float units = 0;
+            for (Object[] k : ROWS[r]) {
+                units += (Float) k[2];
+            }
+            float unitW = (w - pad * 2 - gap * (ROWS[r].length - 1)) / units;
+            float x = pad;
+            for (Object[] k : ROWS[r]) {
+                float kw = unitW * (Float) k[2];
+                rects[index++].set(x, pad + r * (rowH + gap), x + kw, pad + r * (rowH + gap) + rowH);
+                x += kw + gap;
+            }
+        }
+        text.setTextSize(Math.min(20 * density, rowH * 0.42f));
+    }
+
+    @Override
+    protected void onDraw(Canvas canvas) {
+        float r = 7 * density;
+        Paint.FontMetrics fm = text.getFontMetrics();
+        for (int i = 0; i < count; i++) {
+            fill.setColor(lit[i] ? Color.argb(140, 51, 158, 255) : Color.argb(26, 255, 255, 255));
+            canvas.drawRoundRect(rects[i], r, r, fill);
+            canvas.drawRoundRect(rects[i], r, r, stroke);
+            canvas.drawText(names[i], rects[i].centerX(), rects[i].centerY() - (fm.ascent + fm.descent) / 2f, text);
+        }
+    }
+
+    private int keyAt(float x, float y) {
+        float slack = 2 * density;
+        for (int i = 0; i < count; i++) {
+            RectF k = rects[i];
+            if (x >= k.left - slack && x <= k.right + slack && y >= k.top - slack && y <= k.bottom + slack) {
+                return i;
+            }
+        }
+        return -1;
+    }
+
+    private byte latchedModifiers() {
+        byte m = 0;
+        for (int vk : latched) {
+            m |= MLKeys.modifierFor(vk);
+        }
+        return m;
+    }
+
+    private void setLit(int vk, boolean on) {
+        for (int i = 0; i < count; i++) {
+            if (codes[i] == vk) {
+                lit[i] = on;
+            }
+        }
+        invalidate();
+    }
+
+    private void unlatchAll() {
+        for (int vk : latched) {
+            input.key(vk, false, (byte) 0);
+            setLit(vk, false);
+        }
+        latched.clear();
+    }
+
+    /** Lets go of everything held on the PC */
+    public void releaseAll() {
+        for (int i = 0; i < fingers.size(); i++) {
+            int k = fingers.valueAt(i);
+            input.key(codes[k], false, (byte) 0);
+            lit[k] = false;
+        }
+        fingers.clear();
+        unlatchAll();
+        invalidate();
+    }
+
+    private void fingerDown(int id, float x, float y) {
+        int k = keyAt(x, y);
+        if (k < 0) {
+            return;
+        }
+        int vk = codes[k];
+        if (vk == 0) {
+            releaseAll();
+            onClose.run();
+            return;
+        }
+        if (MLKeys.isModifier(vk)) {
+            // Latch on, or off again with a second tap
+            if (latched.contains(vk)) {
+                latched.remove(vk);
+                input.key(vk, false, latchedModifiers());
+                setLit(vk, false);
+            }
+            else {
+                latched.add(vk);
+                input.key(vk, true, latchedModifiers());
+                setLit(vk, true);
+            }
+            return;
+        }
+        fingers.put(id, k);
+        lit[k] = true;
+        invalidate();
+        input.key(vk, true, latchedModifiers());
+    }
+
+    private void fingerUp(int id) {
+        int k = fingers.get(id, -1);
+        if (k < 0) {
+            return;
+        }
+        fingers.delete(id);
+        input.key(codes[k], false, latchedModifiers());
+        lit[k] = false;
+        invalidate();
+        // A latched modifier lasts for one key
+        if (fingers.size() == 0 && !latched.isEmpty()) {
+            unlatchAll();
+        }
+    }
+
+    @SuppressLint("ClickableViewAccessibility")
+    @Override
+    public boolean onTouchEvent(MotionEvent e) {
+        switch (e.getActionMasked()) {
+            case MotionEvent.ACTION_DOWN:
+                requestUnbufferedDispatch(e);
+                // fall through
+            case MotionEvent.ACTION_POINTER_DOWN: {
+                int i = e.getActionIndex();
+                fingerDown(e.getPointerId(i), e.getX(i), e.getY(i));
+                return true;
+            }
+            case MotionEvent.ACTION_UP:
+            case MotionEvent.ACTION_POINTER_UP:
+                fingerUp(e.getPointerId(e.getActionIndex()));
+                return true;
+            case MotionEvent.ACTION_CANCEL:
+                for (int i = 0; i < e.getPointerCount(); i++) {
+                    fingerUp(e.getPointerId(i));
+                }
+                return true;
+            default:
+                return true;
+        }
+    }
+}

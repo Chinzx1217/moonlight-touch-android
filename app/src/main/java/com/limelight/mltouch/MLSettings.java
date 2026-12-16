@@ -121,4 +121,151 @@ public final class MLSettings {
     public static boolean isKeyLayer(int mode) {
         return mode == MODE_KEYS_ACTION || mode == MODE_KEYS_SHOOTER;
     }
+
+    // ---- Side bar / picture settings ----
+
+    public static final String KEY_PAD_TYPE = "ml_pad_type";      // "xbox" (default) or "ps"
+    public static final String KEY_RES_FOLLOW = "ml_res_follow";  // "0" settings, "1" this device, "2" the PC (1920x1080)
+    public static final String KEY_KEY_ROW = "ml_key_row";        // comma separated Windows keys
+    public static final String KEY_HANDLE_LEFT = "ml_handle_left";
+    public static final String KEY_HANDLE_Y = "ml_handle_y";
+
+    public static boolean padTypePS(Context c) {
+        return "ps".equals(prefs(c).getString(KEY_PAD_TYPE, "xbox"));
+    }
+
+    public static void setPadTypePS(Context c, boolean ps) {
+        prefs(c).edit().putString(KEY_PAD_TYPE, ps ? "ps" : "xbox").apply();
+    }
+
+    public static int resFollow(Context c) {
+        try {
+            return Integer.parseInt(prefs(c).getString(KEY_RES_FOLLOW, "0"));
+        } catch (NumberFormatException e) {
+            return 0;
+        }
+    }
+
+    public static void setResFollow(Context c, int follow) {
+        prefs(c).edit().putString(KEY_RES_FOLLOW, String.valueOf(follow)).apply();
+    }
+
+    /** This device's screen in landscape pixels, even numbers (encoders want even sizes) */
+    public static int[] deviceStreamSize(Context c) {
+        android.util.DisplayMetrics dm = new android.util.DisplayMetrics();
+        android.view.WindowManager wm = (android.view.WindowManager) c.getSystemService(Context.WINDOW_SERVICE);
+        wm.getDefaultDisplay().getRealMetrics(dm);
+        int w = Math.max(dm.widthPixels, dm.heightPixels);
+        int h = Math.min(dm.widthPixels, dm.heightPixels);
+        return new int[] { w & ~1, h & ~1 };
+    }
+
+    static final int[] DEFAULT_KEY_ROW = {0x5B, 0x1B, 0x09, 0xA0, 0xA2, 0xA4, 0x2E, 0x26, 0x28, 0x25, 0x27};
+
+    public static int[] keyRow(Context c) {
+        String s = prefs(c).getString(KEY_KEY_ROW, null);
+        if (s == null || s.isEmpty()) {
+            return DEFAULT_KEY_ROW.clone();
+        }
+        String[] parts = s.split(",");
+        int[] out = new int[parts.length];
+        int n = 0;
+        for (String p : parts) {
+            try {
+                out[n++] = Integer.parseInt(p.trim());
+            } catch (NumberFormatException ignored) {
+            }
+        }
+        return java.util.Arrays.copyOf(out, n);
+    }
+
+    public static void setKeyRow(Context c, java.util.List<Integer> codes) {
+        StringBuilder sb = new StringBuilder();
+        for (int code : codes) {
+            if (sb.length() > 0) {
+                sb.append(',');
+            }
+            sb.append(code);
+        }
+        // An empty row is saved as one space so the default does not come back
+        prefs(c).edit().putString(KEY_KEY_ROW, sb.length() > 0 ? sb.toString() : " ").apply();
+    }
+
+    // ---- 性能显示 / 超低延迟 / 陀螺仪 ----
+
+    public static final String KEY_PERF_ON = "ml_perf_on";
+    /** One switch per line of the 性能显示 box, bit i = PERF_KEYS[i] */
+    public static final String[] PERF_KEYS = {
+            "ml_perf_rtt", "ml_perf_host", "ml_perf_device", "ml_perf_total",
+            "ml_perf_host_fps", "ml_perf_device_fps", "ml_perf_drops", "ml_perf_res"};
+    public static final String[] PERF_NAMES = {
+            "网络延迟", "电脑处理延迟", "设备延迟", "估算总延迟",
+            "电脑 FPS", "设备 FPS", "丢帧 %", "分辨率/码率"};
+    public static final String KEY_ULTRA_LOW = "ml_ultra_low";
+    public static final String KEY_GYRO_MODE = "ml_gyro_mode";      // "0" off, "1" 陀螺仪瞄准, "2" 手柄体感
+    public static final String KEY_GYRO_SENS = "ml_gyro_sens";      // x10, 2..60
+    public static final String KEY_GYRO_INVERT_Y = "ml_gyro_invert_y";
+
+    public static final int GYRO_OFF = 0;
+    public static final int GYRO_AIM = 1;
+    public static final int GYRO_PAD = 2;
+
+    public static boolean perfOn(Context c) {
+        return prefs(c).getBoolean(KEY_PERF_ON, false);
+    }
+
+    public static void setPerfOn(Context c, boolean on) {
+        prefs(c).edit().putBoolean(KEY_PERF_ON, on).apply();
+    }
+
+    public static boolean perfItem(Context c, int i) {
+        return prefs(c).getBoolean(PERF_KEYS[i], true);
+    }
+
+    public static void setPerfItem(Context c, int i, boolean on) {
+        prefs(c).edit().putBoolean(PERF_KEYS[i], on).apply();
+    }
+
+    /** Bits of the lines to show, 0 when the box is off */
+    public static int perfMask(Context c) {
+        if (!perfOn(c)) {
+            return 0;
+        }
+        int m = 0;
+        for (int i = 0; i < PERF_KEYS.length; i++) {
+            if (perfItem(c, i)) {
+                m |= 1 << i;
+            }
+        }
+        return m;
+    }
+
+    public static boolean ultraLow(Context c) {
+        return prefs(c).getBoolean(KEY_ULTRA_LOW, false);
+    }
+
+    public static void setUltraLow(Context c, boolean on) {
+        prefs(c).edit().putBoolean(KEY_ULTRA_LOW, on).apply();
+    }
+
+    public static int gyroMode(Context c) {
+        try {
+            int m = Integer.parseInt(prefs(c).getString(KEY_GYRO_MODE, "0"));
+            return (m >= GYRO_OFF && m <= GYRO_PAD) ? m : GYRO_OFF;
+        } catch (NumberFormatException e) {
+            return GYRO_OFF;
+        }
+    }
+
+    public static void setGyroMode(Context c, int mode) {
+        prefs(c).edit().putString(KEY_GYRO_MODE, String.valueOf(mode)).apply();
+    }
+
+    public static float gyroSensitivity(Context c) {
+        return clampInt(prefs(c), KEY_GYRO_SENS, 10, 2, 60) / 10.0f;
+    }
+
+    public static boolean gyroInvertY(Context c) {
+        return prefs(c).getBoolean(KEY_GYRO_INVERT_Y, false);
+    }
 }

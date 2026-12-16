@@ -61,10 +61,11 @@ public class MLCustomKeysEditor extends FrameLayout {
         LinearLayout bar = new LinearLayout(context);
         bar.setOrientation(LinearLayout.HORIZONTAL);
         bar.setGravity(Gravity.CENTER);
-        addBarButton(bar, "添加按键", v -> addKey());
-        addBarButton(bar, "删除所选", v -> deleteSelected());
-        addBarButton(bar, "放大", v -> resizeSelected(1.15f));
-        addBarButton(bar, "缩小", v -> resizeSelected(1f / 1.15f));
+        addBarButton(bar, "＋键盘/鼠标", v -> pickFrom(MLCustomKey.keyboardCatalog()));
+        addBarButton(bar, "＋手柄键", v -> pickFrom(MLCustomKey.padCatalog()));
+        addBarButton(bar, "变大", v -> resizeSelected(1.15f));
+        addBarButton(bar, "变小", v -> resizeSelected(1f / 1.15f));
+        addBarButton(bar, "删除", v -> deleteSelected());
         addBarButton(bar, "完成", v -> finish());
         LayoutParams lp = new LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT,
                 Gravity.TOP | Gravity.CENTER_HORIZONTAL);
@@ -92,10 +93,10 @@ public class MLCustomKeysEditor extends FrameLayout {
 
     private void updateHint() {
         if (keys.isEmpty()) {
-            hint.setText("自定义屏幕按键\n点上方「添加按键」添加键盘、鼠标或手柄按键");
+            hint.setText("自定义屏幕按键\n点上方「＋键盘/鼠标」或「＋手柄键」添加");
         }
         else {
-            hint.setText("拖动按键到顺手的位置\n点一下按键可选中，再删除或调整大小");
+            hint.setText("拖动按键放到想要的位置 · 点一下选中（蓝框）再按变大/变小/删除");
         }
     }
 
@@ -174,7 +175,8 @@ public class MLCustomKeysEditor extends FrameLayout {
         super.onDraw(canvas);
         for (int i = 0; i < keys.size(); i++) {
             MLCustomKey k = keys.get(i);
-            int border = i == selected ? Color.argb(255, 255, 80, 80) : Color.argb(230, 255, 217, 51);
+            int border = i == selected ? Color.rgb(51, 158, 255)
+                    : k.type == MLCustomKey.TYPE_PAD ? Color.argb(230, 120, 190, 255) : Color.argb(230, 255, 217, 51);
             MLCustomKeyView.drawKey(canvas, k.shortLabel(), k.nx * getWidth(), k.ny * getHeight(),
                     k.nr * getHeight(), false, border, fill, stroke, text, density);
         }

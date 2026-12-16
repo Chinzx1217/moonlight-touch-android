@@ -1342,6 +1342,52 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
         }
     }
 
+    // ML Touch: which lines the 性能显示 box shows (0 = off). Bits, see MLSettings.PERF_*
+    public static volatile int mlPerfItems;
+
+    private String mlPerfText(VideoStats s) {
+        int items = mlPerfItems;
+        StringBuilder sb = new StringBuilder();
+        long rttInfo = MoonBridge.getEstimatedRttInfo();
+        int rtt = rttInfo < 0 ? -1 : (int) (rttInfo >> 32);
+        float host = s.framesWithHostProcessingLatency > 0
+                ? (float) s.totalHostProcessingLatency / 10 / s.framesWithHostProcessingLatency : -1;
+        float device = s.totalFramesReceived > 0 ? (float) s.decoderTimeMs / s.totalFramesReceived : -1;
+        VideoStatsFps fps = s.getFps();
+        if ((items & 1) != 0) {
+            sb.append(rtt < 0 ? "网络延迟 --" : "网络延迟 " + rtt + " ms").append('\n');
+        }
+        if ((items & 2) != 0) {
+            sb.append(host < 0 ? "电脑处理延迟 --" : String.format(java.util.Locale.ROOT, "电脑处理延迟 %.1f ms", host)).append('\n');
+        }
+        if ((items & 4) != 0) {
+            sb.append(device < 0 ? "设备延迟 --" : String.format(java.util.Locale.ROOT, "设备延迟 %.1f ms", device)).append('\n');
+        }
+        if ((items & 8) != 0) {
+            float total = Math.max(rtt, 0) + Math.max(host, 0) + Math.max(device, 0);
+            sb.append(String.format(java.util.Locale.ROOT, "估算总延迟 %.0f ms", total)).append('\n');
+        }
+        if ((items & 16) != 0) {
+            sb.append(String.format(java.util.Locale.ROOT, "电脑 FPS %.0f", fps.receivedFps)).append('\n');
+        }
+        if ((items & 32) != 0) {
+            sb.append(String.format(java.util.Locale.ROOT, "设备 FPS %.0f", fps.renderedFps)).append('\n');
+        }
+        if ((items & 64) != 0) {
+            float drop = s.totalFrames > 0 ? (float) s.framesLost / s.totalFrames * 100 : 0;
+            sb.append(String.format(java.util.Locale.ROOT, "丢帧 %.1f%%", drop)).append('\n');
+        }
+        if ((items & 128) != 0) {
+            sb.append(String.format(java.util.Locale.ROOT, "%d×%d · %.1f Mbps",
+                    initialWidth, initialHeight, prefs.bitrate / 1000f)).append('\n');
+        }
+        int n = sb.length();
+        if (n > 0 && sb.charAt(n - 1) == '\n') {
+            sb.setLength(n - 1);
+        }
+        return sb.toString();
+    }
+
     @SuppressWarnings("deprecation")
     @Override
     public int submitDecodeUnit(byte[] decodeUnitData, int decodeUnitLength, int decodeUnitType,
@@ -1373,7 +1419,14 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
 
         // Flip stats windows roughly every second
         if (SystemClock.uptimeMillis() >= activeWindowVideoStats.measurementStartTimestamp + 1000) {
-            if (prefs.enablePerfOverlay) {
+            if (mlPerfItems != 0) {
+                // ML Touch: the small 性能显示 box, once a second
+                VideoStats lastTwo = new VideoStats();
+                lastTwo.add(lastWindowVideoStats);
+                lastTwo.add(activeWindowVideoStats);
+                perfListener.onPerfUpdate(mlPerfText(lastTwo));
+            }
+            else if (prefs.enablePerfOverlay) {
                 VideoStats lastTwo = new VideoStats();
                 lastTwo.add(lastWindowVideoStats);
                 lastTwo.add(activeWindowVideoStats);

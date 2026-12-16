@@ -46,6 +46,7 @@ import android.app.Service;
 import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
+import android.graphics.Color;
 import android.content.ServiceConnection;
 import android.content.SharedPreferences;
 import android.content.pm.ActivityInfo;
@@ -227,6 +228,36 @@ public class Game extends Activity implements SurfaceHolder.Callback,
         // Read the stream preferences
         prefConfig = PreferenceConfiguration.readPreferences(this);
         tombstonePrefs = Game.this.getSharedPreferences("DecoderTombstone", 0);
+
+        // ML Touch: 串流分辨率 follows this screen or the PC if asked to, gamepad type,
+        // 超低延迟模式 and the 性能显示 box
+        switch (com.limelight.mltouch.MLSettings.resFollow(this)) {
+            case 1: {
+                int[] size = com.limelight.mltouch.MLSettings.deviceStreamSize(this);
+                prefConfig.width = size[0];
+                prefConfig.height = size[1];
+                break;
+            }
+            case 2:
+                prefConfig.width = 1920;
+                prefConfig.height = 1080;
+                break;
+            default:
+                break;
+        }
+        NvConnection.mlPadType = com.limelight.mltouch.MLSettings.padTypePS(this) ? MoonBridge.LI_CTYPE_PS : MoonBridge.LI_CTYPE_XBOX;
+        NvConnection.mlPadMotion = com.limelight.mltouch.MLSettings.gyroMode(this) == com.limelight.mltouch.MLSettings.GYRO_PAD;
+        if (com.limelight.mltouch.MLSettings.ultraLow(this)) {
+            // Show every frame the moment it is decoded (latest frame wins), 60 FPS,
+            // and keep only about 3 audio frames waiting
+            prefConfig.framePacing = PreferenceConfiguration.FRAME_PACING_MIN_LATENCY;
+            prefConfig.fps = 60;
+            com.limelight.binding.audio.AndroidAudioRenderer.mlMaxPendingAudioMs = 15;
+        }
+        else {
+            com.limelight.binding.audio.AndroidAudioRenderer.mlMaxPendingAudioMs = 40;
+        }
+        com.limelight.binding.video.MediaCodecDecoderRenderer.mlPerfItems = com.limelight.mltouch.MLSettings.perfMask(this);
 
         // Enter landscape unless we're on a square screen
         setPreferredOrientationForCurrentDisplay();
@@ -465,7 +496,7 @@ public class Game extends Activity implements SurfaceHolder.Callback,
             // If we're using OSC, always set at least gamepad 1.
             gamepadMask |= 1;
         }
-        if (com.limelight.mltouch.MLSettings.customKeysEnabled(this)) {
+        if (com.limelight.mltouch.MLSettings.customKeysEnabled(this) || NvConnection.mlPadMotion) {
             // ML Touch: custom on-screen gamepad keys use gamepad 1
             gamepadMask |= 1;
         }
@@ -549,7 +580,13 @@ public class Game extends Activity implements SurfaceHolder.Callback,
 
         // ML Touch: key layer, custom keys and the right-edge panel, above everything else
         mlTouch = new com.limelight.mltouch.MLTouchController(this,
-                (FrameLayout)streamView.getParent(), mlMode, mlInput);
+                (FrameLayout)streamView.getParent(), streamView, mlMode, mlInput);
+        streamView.setTextSink(text -> {
+            if (conn != null) {
+                conn.sendUtf8Text(text);
+            }
+        });
+        mlInput.showPerf(com.limelight.binding.video.MediaCodecDecoderRenderer.mlPerfItems);
 
         if (prefConfig.usbDriver) {
             // Start the USB driver
@@ -606,9 +643,13 @@ public class Game extends Activity implements SurfaceHolder.Callback,
                 setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_FULL_USER);
             }
         }
-        else {
-            // For regular displays, we always request landscape
+        else if (prefConfig.onscreenController) {
+            // The on-screen controller only fits landscape
             setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_USER_LANDSCAPE);
+        }
+        else {
+            // ML Touch: portrait streaming works too (letterboxed), so follow the phone
+            setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_FULL_USER);
         }
     }
 
@@ -765,7 +806,7 @@ public class Game extends Activity implements SurfaceHolder.Callback,
                 mlTouch.setHidden(false);
             }
 
-            if (prefConfig.enablePerfOverlay) {
+            if (prefConfig.enablePerfOverlay || com.limelight.binding.video.MediaCodecDecoderRenderer.mlPerfItems != 0) {
                 performanceOverlayView.setVisibility(View.VISIBLE);
             }
 
@@ -1111,6 +1152,9 @@ public class Game extends Activity implements SurfaceHolder.Callback,
 
     @Override
     protected void onDestroy() {
+        if (mlTouch != null) {
+            mlTouch.destroy();
+        }
         super.onDestroy();
 
         if (controllerHandler != null) {
@@ -1147,9 +1191,30 @@ public class Game extends Activity implements SurfaceHolder.Callback,
 
             // Ungrab input to prevent further input device notifications
             setInputGrabState(false);
+
+            if (mlTouch != null) {
+                mlTouch.destroy();
+            }
         }
 
         super.onPause();
+    }
+
+    // ML Touch: Back first closes our panels / keyboards; ending the stream needs a second press
+    private long mlBackPressedAt;
+
+    @Override
+    public void onBackPressed() {
+        if (mlTouch != null && mlTouch.handleBack()) {
+            return;
+        }
+        long now = android.os.SystemClock.uptimeMillis();
+        if (now - mlBackPressedAt < 2000) {
+            super.onBackPressed();
+            return;
+        }
+        mlBackPressedAt = now;
+        Toast.makeText(this, "再按一次返回键结束串流", Toast.LENGTH_SHORT).show();
     }
 
     @Override
@@ -1585,6 +1650,11 @@ public class Game extends Activity implements SurfaceHolder.Callback,
     @Override
     public void toggleKeyboard() {
         LimeLog.info("Toggling keyboard overlay");
+        if (mlTouch != null) {
+            // ML Touch: text input with our key row, or the see-through keyboard
+            mlTouch.toggleKeyboard();
+            return;
+        }
         InputMethodManager inputManager = (InputMethodManager) getSystemService(Context.INPUT_METHOD_SERVICE);
         inputManager.toggleSoftInput(0, 0);
     }
@@ -2025,7 +2095,66 @@ public class Game extends Activity implements SurfaceHolder.Callback,
         public void toggleKeyboard() {
             Game.this.toggleKeyboard();
         }
+
+        @Override
+        public int[] streamInfo() {
+            return new int[] {prefConfig.width, prefConfig.height, prefConfig.fps, prefConfig.bitrate};
+        }
+
+        @Override
+        public void endStream() {
+            finish();
+        }
+
+        @Override
+        public void reconnect(int width, int height, int fps, int kbps) {
+            mlReconnect(width, height, fps, kbps);
+        }
+
+        @Override
+        public void showPerf(int mask) {
+            com.limelight.binding.video.MediaCodecDecoderRenderer.mlPerfItems = mask;
+            if (mask != 0) {
+                // A small see-through box in the top-left corner
+                performanceOverlayView.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 12);
+                performanceOverlayView.setTextColor(Color.WHITE);
+                performanceOverlayView.setBackgroundColor(Color.argb(110, 0, 0, 0));
+                int p = (int) (6 * getResources().getDisplayMetrics().density);
+                performanceOverlayView.setPadding(p, p / 2, p, p / 2);
+                if (performanceOverlayView.getText().length() == 0) {
+                    performanceOverlayView.setText("性能显示：等待画面…");
+                }
+                if (!isHidingOverlays) {
+                    performanceOverlayView.setVisibility(View.VISIBLE);
+                }
+            }
+            else if (!prefConfig.enablePerfOverlay) {
+                performanceOverlayView.setVisibility(View.GONE);
+            }
+        }
     };
+
+    // ML Touch: 应用并重新连接 — save the picture settings, end this stream, start it again
+    private void mlReconnect(int width, int height, int fps, int kbps) {
+        android.content.SharedPreferences.Editor ed =
+                android.preference.PreferenceManager.getDefaultSharedPreferences(this).edit();
+        ed.putString("list_resolution", width + "x" + height);
+        ed.putString("list_fps", String.valueOf(fps));
+        ed.putInt("seekbar_bitrate_kbps", kbps);
+        ed.commit();
+
+        Toast.makeText(this, String.format(java.util.Locale.ROOT,
+                "正在用新画质重新连接…\n%d×%d · %d FPS · %.1f Mbps", width, height, fps, kbps / 1000f),
+                Toast.LENGTH_LONG).show();
+
+        final Intent again = new Intent(getIntent());
+        again.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        final Context app = getApplicationContext();
+        displayedFailureDialog = true; // a planned stop, not an error
+        stopConnection();
+        finish();
+        new android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(() -> app.startActivity(again), 1200);
+    }
 
     // Returns true if the event was consumed
     // NB: View is only present if called from a view callback
@@ -2699,6 +2828,16 @@ public class Game extends Activity implements SurfaceHolder.Callback,
                 if (mlTouch != null) {
                     mlTouch.showNativeTouchStatus(
                             (MoonBridge.getHostFeatureFlags() & MoonBridge.LI_FF_PEN_TOUCH_EVENTS) != 0);
+                }
+                // ML Touch: 手柄体感 — announce the on-screen PlayStation pad with motion sensors
+                // right away, so the PC can ask for gyro / accelerometer data
+                if (NvConnection.mlPadMotion && controllerHandler != null) {
+                    if (NvConnection.mlPadType != MoonBridge.LI_CTYPE_PS) {
+                        Toast.makeText(Game.this, "手柄体感需要把手柄类型设为 PlayStation", Toast.LENGTH_LONG).show();
+                    }
+                    else {
+                        controllerHandler.mlAnnouncePad();
+                    }
                 }
             }
         });

@@ -22,4 +22,17 @@ public interface MLInput {
     void pad(int buttons, byte leftTrigger, byte rightTrigger);
 
     void toggleKeyboard();
+
+    // ---- The stream itself (side bar) ----
+
+    /** width, height, fps, bitrate in kbps of the running stream */
+    int[] streamInfo();
+
+    void endStream();
+
+    /** Saves the new picture settings, ends this stream and starts it again with them */
+    void reconnect(int width, int height, int fps, int kbps);
+
+    /** The 性能显示 box: which lines (MLSettings.perfMask), 0 = hidden */
+    void showPerf(int mask);
 }

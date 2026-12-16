@@ -550,9 +550,15 @@ public class NvConnection {
         }
     }
 
+    // ML Touch: the gamepad type the PC sees for every controller this app reports
+    // (LI_CTYPE_XBOX = XInput, the default, or LI_CTYPE_PS = DirectInput games). Set by Game.
+    public static volatile byte mlPadType = MoonBridge.LI_CTYPE_XBOX;
+    // ML Touch: the on-screen pad also reports the phone's motion sensors (PlayStation only)
+    public static volatile boolean mlPadMotion;
+
     public int sendControllerArrivalEvent(byte controllerNumber, short activeGamepadMask, byte type,
                                           int supportedButtonFlags, short capabilities) {
-        return MoonBridge.sendControllerArrivalEvent(controllerNumber, activeGamepadMask, type, supportedButtonFlags, capabilities);
+        return MoonBridge.sendControllerArrivalEvent(controllerNumber, activeGamepadMask, mlPadType, supportedButtonFlags, capabilities);
     }
 
     public int sendControllerTouchEvent(byte controllerNumber, byte eventType, int pointerId,

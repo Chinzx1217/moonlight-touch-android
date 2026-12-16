@@ -152,6 +152,7 @@
             android:enableOnBackInvokedCallback="false"
             android:launchMode="singleTask"
             android:excludeFromRecents="true"
+            android:windowSoftInputMode="adjustNothing|stateHidden"
             android:theme="@style/StreamTheme"
             android:preferMinimalPostProcessing="true">
 

@@ -1,6 +1,8 @@
 package com.limelight.mltouch;
 
 import android.app.Activity;
+import android.content.Context;
+import android.content.res.Configuration;
 import android.graphics.Color;
 import android.graphics.drawable.GradientDrawable;
 import android.os.Handler;
@@ -8,40 +10,58 @@ import android.os.Looper;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.inputmethod.InputMethodManager;
 import android.widget.FrameLayout;
 import android.widget.TextView;
 import android.widget.Toast;
 
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 
 /**
  * ML Touch: puts the touch mod's layers on top of the stream and keeps them in order:
- * key layer (key modes only), custom keys, right-edge strip, edge panel, custom-key editor.
+ * key layer (key modes only), custom keys, side-bar handle, side bar, keyboards, editor.
  * Each piece is a direct child of the game layout, so Android's split touch dispatch sends
  * every finger to exactly one of them, or to the stream when none of them is under it.
+ * Nothing here runs per video frame.
  */
-public class MLTouchController implements MLEdgePanel.Actions, MLCustomKeyView.Listener {
+public class MLTouchController implements MLSideBar.Host, MLCustomKeyView.Listener, MLKeyRow.Host,
+        MLKeyboardTracker.Listener {
     private final Activity activity;
     private final FrameLayout parent;
+    private final View streamView;
     private final int mode;
     private final MLInput input;
     private final Handler handler = new Handler(Looper.getMainLooper());
 
     private MLKeyOverlay keyOverlay;
     private final List<MLCustomKeyView> customViews = new ArrayList<>();
-    private final MLEdgePanel panel;
-    private final View strip;
+    private final MLSideBar sideBar;
+    private final View handle;
     private MLCustomKeysEditor editor;
     private TextView banner;
     private boolean hidden;
 
+    // Keyboards
+    private MLGlassKeyboard glass;
+    private final MLKeyRow keyRow;
+    private final MLKeyboardTracker tracker;
+    private int imeHeight;
+    private boolean imeWanted;
+    private final Runnable imeCheck = this::checkImeShown;
+
+    // Gyro aim
+    private final MLGyroAim gyroAim;
+
     // Held custom gamepad keys
     private final List<MLCustomKey> heldPad = new ArrayList<>();
 
-    public MLTouchController(Activity activity, FrameLayout parent, int mode, MLInput input) {
+    public MLTouchController(Activity activity, FrameLayout parent, View streamView, int mode, MLInput input) {
         this.activity = activity;
         this.parent = parent;
+        this.streamView = streamView;
         this.mode = mode;
         this.input = input;
 
@@ -54,19 +74,40 @@ public class MLTouchController implements MLEdgePanel.Actions, MLCustomKeyView.L
 
         buildCustomKeys();
 
-        panel = new MLEdgePanel(activity, input, this);
-        strip = panel.getStrip();
-        parent.addView(strip, new FrameLayout.LayoutParams(
-                MLEdgePanel.stripWidthPx(activity), ViewGroup.LayoutParams.MATCH_PARENT, Gravity.END));
-        parent.addView(panel, new FrameLayout.LayoutParams(
+        sideBar = new MLSideBar(activity, input, this);
+        handle = sideBar.getHandle();
+        parent.addView(handle, new FrameLayout.LayoutParams(
+                MLSideBar.handleWidthPx(activity), MLSideBar.handleHeightPx(activity), Gravity.TOP | Gravity.END));
+        parent.addView(sideBar, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
-        // Custom keys are placed as fractions of the screen: follow size changes
+        keyRow = new MLKeyRow(activity, input, this);
+        keyRow.setVisibility(View.GONE);
+        parent.addView(keyRow, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, MLKeyRow.heightPx(activity), Gravity.BOTTOM));
+
+        tracker = new MLKeyboardTracker(activity, parent, this);
+        tracker.start();
+
+        gyroAim = new MLGyroAim(activity, input);
+        if (MLSettings.gyroMode(activity) == MLSettings.GYRO_AIM) {
+            gyroAim.start();
+        }
+
+        // Custom keys and the handle are placed as fractions of the screen: follow size changes
         parent.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> {
             if (r - l != or - ol || b - t != ob - ot) {
-                handler.post(this::placeCustomKeys);
+                handler.post(() -> {
+                    placeCustomKeys();
+                    sideBar.placeHandle();
+                    if (glass != null) {
+                        glass.setLayoutParams(glassParams());
+                    }
+                    updateLift();
+                });
             }
         });
+        handler.post(sideBar::placeHandle);
     }
 
     public int getMode() {
@@ -81,6 +122,7 @@ public class MLTouchController implements MLEdgePanel.Actions, MLCustomKeyView.L
             parent.removeView(v);
         }
         customViews.clear();
+        heldPad.clear();
         if (!MLSettings.customKeysEnabled(activity)) {
             return;
         }
@@ -88,6 +130,9 @@ public class MLTouchController implements MLEdgePanel.Actions, MLCustomKeyView.L
         for (MLCustomKey k : MLCustomKey.load(activity)) {
             MLCustomKeyView v = new MLCustomKeyView(activity, k, this);
             v.setAlpha(alpha);
+            if (hidden) {
+                v.setVisibility(View.GONE);
+            }
             customViews.add(v);
             parent.addView(v, new FrameLayout.LayoutParams(1, 1));
         }
@@ -133,29 +178,43 @@ public class MLTouchController implements MLEdgePanel.Actions, MLCustomKeyView.L
             }
             input.pad(buttons, lt, rt);
         }
-        else if (key.code == MLKeyOverlay.CODE_MOUSE_LEFT) {
-            input.mouseButton(MLInput.MOUSE_LEFT, down);
-        }
-        else if (key.code == MLKeyOverlay.CODE_MOUSE_RIGHT) {
-            input.mouseButton(MLInput.MOUSE_RIGHT, down);
-        }
-        else if (key.code == MLKeyOverlay.CODE_MOUSE_MIDDLE) {
-            input.mouseButton(MLInput.MOUSE_MIDDLE, down);
-        }
-        else if (key.code > 0) {
-            input.key(key.code, down, (byte) 0);
+        else {
+            MLKeys.send(input, key.code, down, (byte) 0);
         }
     }
 
-    // ---- Edge panel actions ----
+    // ---- Side bar host ----
 
     @Override
-    public void onKeyboard() {
-        input.toggleKeyboard();
+    public int[] streamInfo() {
+        return input.streamInfo();
     }
 
     @Override
-    public void onEditCustomKeys() {
+    public void systemKeyboard() {
+        showSystemKeyboard();
+    }
+
+    @Override
+    public void glassKeyboard() {
+        showGlass();
+    }
+
+    @Override
+    public boolean customKeysOn() {
+        return MLSettings.customKeysEnabled(activity);
+    }
+
+    @Override
+    public void setCustomKeysOn(boolean on) {
+        MLSettings.setCustomKeysEnabled(activity, on);
+        releaseCustomKeys();
+        buildCustomKeys();
+        bringToFront();
+    }
+
+    @Override
+    public void editCustomKeys() {
         if (!MLSettings.customKeysEnabled(activity)) {
             MLSettings.setCustomKeysEnabled(activity, true);
             Toast.makeText(activity, "已开启「自定义屏幕按键」", Toast.LENGTH_SHORT).show();
@@ -172,7 +231,241 @@ public class MLTouchController implements MLEdgePanel.Actions, MLCustomKeyView.L
         editor.bringToFront();
     }
 
+    @Override
+    public boolean gyroAimOn() {
+        return gyroAim.isRunning();
+    }
+
+    @Override
+    public void setGyroAimOn(boolean on) {
+        if (on && !gyroAim.available()) {
+            Toast.makeText(activity, "这台设备没有陀螺仪", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        if (on) {
+            gyroAim.start();
+            MLSettings.setGyroMode(activity, MLSettings.GYRO_AIM);
+        }
+        else {
+            gyroAim.stop();
+            if (MLSettings.gyroMode(activity) == MLSettings.GYRO_AIM) {
+                MLSettings.setGyroMode(activity, MLSettings.GYRO_OFF);
+            }
+        }
+    }
+
+    @Override
+    public void perfChanged() {
+        input.showPerf(MLSettings.perfMask(activity));
+    }
+
+    @Override
+    public void endStream() {
+        releaseAll();
+        input.endStream();
+    }
+
+    @Override
+    public void reconnect(int width, int height, int fps, int kbps) {
+        releaseAll();
+        hideAllKeyboards();
+        input.reconnect(width, height, fps, kbps);
+    }
+
+    // ---- Keyboards ----
+
+    private static boolean hardwareKeyboard(Context c) {
+        Configuration cfg = c.getResources().getConfiguration();
+        return cfg.keyboard == Configuration.KEYBOARD_QWERTY
+                && cfg.hardKeyboardHidden == Configuration.HARDKEYBOARDHIDDEN_NO;
+    }
+
+    /** Three-finger tap, four-finger tap, five fingers on the key layer */
+    public void toggleKeyboard() {
+        if (glass != null) {
+            hideGlass();
+        }
+        else if (imeWanted || imeHeight > 0) {
+            hideSystemKeyboard();
+        }
+        else {
+            showSystemKeyboard();
+        }
+    }
+
+    public void showSystemKeyboard() {
+        if (glass != null) {
+            hideGlass();
+        }
+        if (hardwareKeyboard(activity)) {
+            // The system keeps its soft keyboard away while a keyboard is plugged in
+            showGlass();
+            return;
+        }
+        InputMethodManager imm = (InputMethodManager) activity.getSystemService(Context.INPUT_METHOD_SERVICE);
+        streamView.requestFocus();
+        imm.restartInput(streamView);
+        imm.showSoftInput(streamView, 0);
+        imeWanted = true;
+        tracker.start();
+        handler.removeCallbacks(imeCheck);
+        handler.postDelayed(imeCheck, 1000);
+    }
+
+    private void checkImeShown() {
+        int h = Math.max(imeHeight, tracker.currentHeight());
+        if (imeWanted && h == 0) {
+            // No soft keyboard came up: use our own
+            hideSystemKeyboard();
+            Toast.makeText(activity, "系统键盘没有出现，已改用透明键盘", Toast.LENGTH_SHORT).show();
+            showGlass();
+        }
+        else if (h != imeHeight) {
+            onKeyboardHeight(h);
+        }
+    }
+
+    public void hideSystemKeyboard() {
+        imeWanted = false;
+        handler.removeCallbacks(imeCheck);
+        InputMethodManager imm = (InputMethodManager) activity.getSystemService(Context.INPUT_METHOD_SERVICE);
+        imm.hideSoftInputFromWindow(streamView.getWindowToken(), 0);
+        keyRow.releaseAll();
+        keyRow.setVisibility(View.GONE);
+        imeHeight = 0;
+        updateLift();
+    }
+
+    private void hideAllKeyboards() {
+        hideGlass();
+        if (imeWanted || imeHeight > 0) {
+            hideSystemKeyboard();
+        }
+    }
+
+    @Override
+    public void onKeyboardHeight(int heightPx) {
+        imeHeight = heightPx;
+        if (heightPx > 0 && !hidden) {
+            imeWanted = true;
+            FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) keyRow.getLayoutParams();
+            lp.bottomMargin = heightPx;
+            keyRow.setLayoutParams(lp);
+            keyRow.setVisibility(View.VISIBLE);
+            keyRow.bringToFront();
+        }
+        else {
+            if (keyRow.getVisibility() == View.VISIBLE) {
+                keyRow.releaseAll();
+                keyRow.setVisibility(View.GONE);
+            }
+            imeWanted = false;
+        }
+        updateLift();
+    }
+
+    @Override
+    public void hideKeyboard() {
+        hideSystemKeyboard();
+    }
+
+    @Override
+    public void editRow() {
+        final List<Integer> codes = new ArrayList<>();
+        for (int c : MLSettings.keyRow(activity)) {
+            codes.add(c);
+        }
+        Set<Integer> chosen = new HashSet<>(codes);
+        keyRow.releaseAll();
+        MLUi.showKeyPicker(parent, "键盘上方这一排放哪些键（点选 / 取消）", MLKeys.keyboardList(), chosen, true,
+                (item, on) -> {
+                    if (on) {
+                        if (!codes.contains(item.code)) {
+                            codes.add(item.code);
+                        }
+                    }
+                    else {
+                        codes.remove(Integer.valueOf(item.code));
+                    }
+                    MLSettings.setKeyRow(activity, codes);
+                },
+                keyRow::rebuild);
+    }
+
+    private FrameLayout.LayoutParams glassParams() {
+        int h = parent.getHeight();
+        boolean landscape = parent.getWidth() > h;
+        int gh = (int) (h * (landscape ? 0.42f : 0.30f));
+        return new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, Math.max(gh, 1), Gravity.BOTTOM);
+    }
+
+    public void showGlass() {
+        if (glass != null) {
+            return;
+        }
+        if (imeWanted || imeHeight > 0) {
+            hideSystemKeyboard();
+        }
+        glass = new MLGlassKeyboard(activity, input, this::hideGlass);
+        parent.addView(glass, glassParams());
+        glass.bringToFront();
+        updateLift();
+    }
+
+    public void hideGlass() {
+        if (glass == null) {
+            return;
+        }
+        glass.releaseAll();
+        parent.removeView(glass);
+        glass = null;
+        updateLift();
+    }
+
+    /**
+     * When a keyboard covers the bottom of the video, move the video up into the black space
+     * above it (never further, so nothing is cut off at the top), and back when it closes.
+     */
+    private void updateLift() {
+        int cover = 0;
+        if (glass != null) {
+            cover = glass.getLayoutParams().height;
+        }
+        else if (imeHeight > 0) {
+            cover = imeHeight + MLKeyRow.heightPx(activity);
+        }
+        int shift = 0;
+        if (cover > 0 && !hidden) {
+            int below = parent.getHeight() - streamView.getBottom();
+            int overlap = Math.max(0, cover - below);
+            shift = Math.max(0, Math.min(overlap, streamView.getTop()));
+        }
+        if (streamView.getTranslationY() != -shift) {
+            streamView.animate().translationY(-shift).setDuration(200).start();
+        }
+    }
+
     // ---- Life cycle ----
+
+    /** Back key: closes our things first. True if it did something. */
+    public boolean handleBack() {
+        if (editor != null) {
+            return true; // the editor is closed with 完成
+        }
+        if (sideBar.isOpen()) {
+            sideBar.close();
+            return true;
+        }
+        if (glass != null) {
+            hideGlass();
+            return true;
+        }
+        if (imeWanted || imeHeight > 0) {
+            hideSystemKeyboard();
+            return true;
+        }
+        return false;
+    }
 
     /** Re-stacks our layers above anything the game screen added later (on-screen controller) */
     public void bringToFront() {
@@ -182,8 +475,14 @@ public class MLTouchController implements MLEdgePanel.Actions, MLCustomKeyView.L
         for (MLCustomKeyView v : customViews) {
             v.bringToFront();
         }
-        strip.bringToFront();
-        panel.bringToFront();
+        handle.bringToFront();
+        if (keyRow.getVisibility() == View.VISIBLE) {
+            keyRow.bringToFront();
+        }
+        if (glass != null) {
+            glass.bringToFront();
+        }
+        sideBar.bringToFront();
         if (editor != null) {
             editor.bringToFront();
         }
@@ -192,11 +491,7 @@ public class MLTouchController implements MLEdgePanel.Actions, MLCustomKeyView.L
         }
     }
 
-    /** Lets go of everything held on the PC (pause, focus loss, PiP) */
-    public void releaseAll() {
-        if (keyOverlay != null) {
-            keyOverlay.releaseAll();
-        }
+    private void releaseCustomKeys() {
         for (MLCustomKeyView v : customViews) {
             v.release();
         }
@@ -206,6 +501,19 @@ public class MLTouchController implements MLEdgePanel.Actions, MLCustomKeyView.L
         }
     }
 
+    /** Lets go of everything held on the PC (pause, focus loss, PiP) */
+    public void releaseAll() {
+        if (keyOverlay != null) {
+            keyOverlay.releaseAll();
+        }
+        releaseCustomKeys();
+        if (glass != null) {
+            glass.releaseAll();
+        }
+        keyRow.releaseAll();
+        sideBar.releaseAll();
+    }
+
     public void setHidden(boolean hide) {
         if (hide == hidden) {
             return;
@@ -213,7 +521,12 @@ public class MLTouchController implements MLEdgePanel.Actions, MLCustomKeyView.L
         hidden = hide;
         if (hide) {
             releaseAll();
-            panel.close();
+            sideBar.closeNow();
+            hideAllKeyboards();
+            gyroAim.stop();
+        }
+        else if (MLSettings.gyroMode(activity) == MLSettings.GYRO_AIM) {
+            gyroAim.start();
         }
         int vis = hide ? View.GONE : View.VISIBLE;
         if (keyOverlay != null) {
@@ -222,7 +535,24 @@ public class MLTouchController implements MLEdgePanel.Actions, MLCustomKeyView.L
         for (MLCustomKeyView v : customViews) {
             v.setVisibility(vis);
         }
-        strip.setVisibility(vis);
+        handle.setVisibility(vis);
+    }
+
+    /** Pause / resume of the game screen: sensors off while it is not in front */
+    public void onPause() {
+        gyroAim.stop();
+    }
+
+    public void onResume() {
+        if (!hidden && MLSettings.gyroMode(activity) == MLSettings.GYRO_AIM) {
+            gyroAim.start();
+        }
+    }
+
+    public void destroy() {
+        gyroAim.stop();
+        tracker.stop();
+        handler.removeCallbacksAndMessages(null);
     }
 
     /**

@@ -19,10 +19,17 @@ ML Touch adds touch controls for PC games that have no touch UI, when streaming 
   Four fingers open the keyboard.
 - **按键层 / Key layer**: a stick that presses WASD, game keys, drag to look around, tap to click;
   layouts can be edited in the settings. Five fingers open the keyboard.
-- **右边缘面板 / Right-edge panel** (all modes): swipe left from the right edge for 键盘, Win, Esc, Tab,
-  Alt+Tab, Alt+F4, 任务管理器, 显示桌面, 复制, 粘贴, 全选, 截图.
+- **侧边栏 / Side bar** (all modes): a small handle on the screen edge — swipe inward to open, hold to move it.
+  Latency, 键盘 (long-press = see-through keyboard), Win, sticky Alt+Tab, 快捷键 page, 画质 page
+  (resolution / FPS / bitrate / gamepad type / 超低延迟模式, apply = reconnect), 自定义按键, 性能显示,
+  陀螺仪瞄准, and 结束串流 (two taps). Back asks before ending the stream.
+- **键盘 / Keyboards**: the system keyboard with our own editable key row above it, real IME text input
+  (Chinese works, only committed text is sent), and a see-through multi-touch keyboard. The video moves up
+  into the black space when a keyboard covers it. Portrait streaming works.
 - **自定义屏幕按键 / Custom on-screen keys** (off by default): any keyboard key, mouse button or gamepad
   button, placed anywhere, working in every mode.
+- **性能显示 / Performance box** (off by default, each line switchable), **超低延迟模式 / ultra-low latency**
+  (off by default), **陀螺仪 / gyro**: mouse aiming, or PlayStation pad motion sensors.
 - Settings block 「触控操作（ML Touch）」 at the top of the settings page.
 
 ## Building

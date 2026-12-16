@@ -34,6 +34,10 @@ public class MLEditorActivity extends Activity {
         @Override public void mousePosition(float x, float y) {}
         @Override public void pad(int buttons, byte leftTrigger, byte rightTrigger) {}
         @Override public void toggleKeyboard() {}
+        @Override public int[] streamInfo() { return new int[] {0, 0, 0, 0}; }
+        @Override public void endStream() {}
+        @Override public void reconnect(int width, int height, int fps, int kbps) {}
+        @Override public void showPerf(int mask) {}
     };
 
     @Override

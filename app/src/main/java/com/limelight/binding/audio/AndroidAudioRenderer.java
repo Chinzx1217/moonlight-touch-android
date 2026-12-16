@@ -185,10 +185,13 @@ public class AndroidAudioRenderer implements AudioRenderer {
         return 0;
     }
 
+    // ML Touch: 超低延迟模式 keeps only about 3 audio frames waiting (set by Game)
+    public static volatile int mlMaxPendingAudioMs = 40;
+
     @Override
     public void playDecodedAudio(short[] audioData) {
         // Only queue up to 40 ms of pending audio data in addition to what AudioTrack is buffering for us.
-        if (MoonBridge.getPendingAudioDuration() < 40) {
+        if (MoonBridge.getPendingAudioDuration() < mlMaxPendingAudioMs) {
             // This will block until the write is completed. That can cause a backlog
             // of pending audio data, so we do the above check to be able to bound
             // latency at 40 ms in that situation.

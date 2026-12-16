@@ -291,6 +291,7 @@ public class ControllerHandler implements InputManager.InputDeviceListener, UsbD
         }
 
         deviceVibrator.cancel();
+        mlStopMotion();
     }
 
     public void destroy() {
@@ -2306,6 +2307,11 @@ public class ControllerHandler implements InputManager.InputDeviceListener, UsbD
                 break;
             }
         }
+
+        // ML Touch: the on-screen pad (controller 0, announced by us) uses the phone's sensors
+        if (controllerNumber == 0 && mlOwnPad0 && mlMotionWanted()) {
+            mlSetMotion(motionType, reportRateHz);
+        }
     }
 
     public void handleSetControllerLED(short controllerNumber, byte r, byte g, byte b) {
@@ -2799,7 +2805,96 @@ public class ControllerHandler implements InputManager.InputDeviceListener, UsbD
         mlButtons = buttonFlags;
         mlLeftTrigger = leftTrigger;
         mlRightTrigger = rightTrigger;
+        mlEnsureDefaultArrival();
         sendControllerInputPacket(defaultContext);
+    }
+
+    // ML Touch: the on-screen controller and the custom gamepad keys are controller 0.
+    // Tell the PC once which kind of pad it is (Xbox or PlayStation, see NvConnection.mlPadType)
+    // before its first state, unless a real pad already owns controller 0.
+    private boolean mlDefaultArrived;
+
+    private void mlEnsureDefaultArrival() {
+        if (mlDefaultArrived) {
+            return;
+        }
+        for (int i = 0; i < inputDeviceContexts.size(); i++) {
+            GenericControllerContext c = inputDeviceContexts.valueAt(i);
+            if (c.assignedControllerNumber && c.controllerNumber == 0) {
+                mlDefaultArrived = true;
+                return;
+            }
+        }
+        for (int i = 0; i < usbDeviceContexts.size(); i++) {
+            GenericControllerContext c = usbDeviceContexts.valueAt(i);
+            if (c.assignedControllerNumber && c.controllerNumber == 0) {
+                mlDefaultArrived = true;
+                return;
+            }
+        }
+        // Not connected yet = an error: try again with the next state
+        short caps = MoonBridge.LI_CCAP_ANALOG_TRIGGERS;
+        if (mlMotionWanted()) {
+            caps |= MoonBridge.LI_CCAP_GYRO | MoonBridge.LI_CCAP_ACCEL;
+        }
+        int ret = conn.sendControllerArrivalEvent((byte) 0, (short) (getActiveControllerMask() | 1), NvConnection.mlPadType,
+                ControllerPacket.A_FLAG | ControllerPacket.B_FLAG | ControllerPacket.X_FLAG | ControllerPacket.Y_FLAG |
+                        ControllerPacket.UP_FLAG | ControllerPacket.DOWN_FLAG | ControllerPacket.LEFT_FLAG | ControllerPacket.RIGHT_FLAG |
+                        ControllerPacket.LB_FLAG | ControllerPacket.RB_FLAG | ControllerPacket.PLAY_FLAG | ControllerPacket.BACK_FLAG |
+                        ControllerPacket.LS_CLK_FLAG | ControllerPacket.RS_CLK_FLAG | ControllerPacket.SPECIAL_BUTTON_FLAG,
+                caps);
+        mlDefaultArrived = ret == 0 || ret == MoonBridge.LI_ERR_UNSUPPORTED;
+        mlOwnPad0 = ret == 0;
+    }
+
+    // ML Touch: phone motion sensors as the on-screen pad's gyro / accelerometer (手柄体感)
+    private boolean mlOwnPad0;
+    private SensorEventListener mlGyroListener, mlAccelListener;
+
+    private static boolean mlMotionWanted() {
+        return NvConnection.mlPadMotion && NvConnection.mlPadType == MoonBridge.LI_CTYPE_PS;
+    }
+
+    /** Announces the on-screen pad at stream start (so the PC can ask for its motion data) */
+    public void mlAnnouncePad() {
+        mlEnsureDefaultArrival();
+    }
+
+    private void mlSetMotion(byte motionType, short reportRateHz) {
+        if (deviceSensorManager == null) {
+            return;
+        }
+        boolean gyro = motionType == MoonBridge.LI_MOTION_TYPE_GYRO;
+        SensorEventListener old = gyro ? mlGyroListener : mlAccelListener;
+        if (old != null) {
+            deviceSensorManager.unregisterListener(old);
+        }
+        SensorEventListener l = null;
+        Sensor s = deviceSensorManager.getDefaultSensor(gyro ? Sensor.TYPE_GYROSCOPE : Sensor.TYPE_ACCELEROMETER);
+        if (reportRateHz > 0 && s != null) {
+            l = createSensorListener((short) 0, motionType, true);
+            deviceSensorManager.registerListener(l, s, 1000000 / reportRateHz);
+        }
+        if (gyro) {
+            mlGyroListener = l;
+        }
+        else {
+            mlAccelListener = l;
+        }
+    }
+
+    private void mlStopMotion() {
+        if (deviceSensorManager == null) {
+            return;
+        }
+        if (mlGyroListener != null) {
+            deviceSensorManager.unregisterListener(mlGyroListener);
+            mlGyroListener = null;
+        }
+        if (mlAccelListener != null) {
+            deviceSensorManager.unregisterListener(mlAccelListener);
+            mlAccelListener = null;
+        }
     }
 
     public void reportOscState(int buttonFlags,
@@ -2817,6 +2912,7 @@ public class ControllerHandler implements InputManager.InputDeviceListener, UsbD
 
         defaultContext.inputMap = buttonFlags;
 
+        mlEnsureDefaultArrival();
         sendControllerInputPacket(defaultContext);
     }
 

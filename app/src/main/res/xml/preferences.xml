@@ -64,6 +64,91 @@
             android:key="ml_edit_custom"
             android:title="@string/ml_edit_custom_title"
             android:summary="@string/ml_edit_custom_summary" />
+        <ListPreference
+            android:key="ml_res_follow"
+            android:title="@string/ml_res_follow_title"
+            android:summary="%s"
+            android:entries="@array/ml_res_follow_names"
+            android:entryValues="@array/ml_res_follow_values"
+            android:defaultValue="0" />
+        <ListPreference
+            android:key="ml_pad_type"
+            android:title="@string/ml_pad_type_title"
+            android:summary="%s"
+            android:entries="@array/ml_pad_type_names"
+            android:entryValues="@array/ml_pad_type_values"
+            android:defaultValue="xbox" />
+        <CheckBoxPreference
+            android:key="ml_ultra_low"
+            android:title="@string/ml_ultra_low_title"
+            android:summary="@string/ml_ultra_low_summary"
+            android:defaultValue="false" />
+        <ListPreference
+            android:key="ml_gyro_mode"
+            android:title="@string/ml_gyro_mode_title"
+            android:summary="%s"
+            android:entries="@array/ml_gyro_mode_names"
+            android:entryValues="@array/ml_gyro_mode_values"
+            android:defaultValue="0" />
+        <com.limelight.preferences.SeekBarPreference
+            android:key="ml_gyro_sens"
+            android:title="@string/ml_gyro_sens_title"
+            android:summary="@string/ml_gyro_sens_summary"
+            android:dialogMessage="@string/ml_gyro_sens_summary"
+            seekbar:min="2"
+            android:max="60"
+            seekbar:divisor="10"
+            android:text="@string/ml_suffix_times"
+            android:defaultValue="10" />
+        <CheckBoxPreference
+            android:key="ml_gyro_invert_y"
+            android:title="@string/ml_gyro_invert_title"
+            android:defaultValue="false" />
+        <CheckBoxPreference
+            android:key="ml_perf_on"
+            android:title="@string/ml_perf_on_title"
+            android:summary="@string/ml_perf_on_summary"
+            android:defaultValue="false" />
+        <CheckBoxPreference
+            android:key="ml_perf_rtt"
+            android:title="@string/ml_perf_item_0"
+            android:dependency="ml_perf_on"
+            android:defaultValue="true" />
+        <CheckBoxPreference
+            android:key="ml_perf_host"
+            android:title="@string/ml_perf_item_1"
+            android:dependency="ml_perf_on"
+            android:defaultValue="true" />
+        <CheckBoxPreference
+            android:key="ml_perf_device"
+            android:title="@string/ml_perf_item_2"
+            android:dependency="ml_perf_on"
+            android:defaultValue="true" />
+        <CheckBoxPreference
+            android:key="ml_perf_total"
+            android:title="@string/ml_perf_item_3"
+            android:dependency="ml_perf_on"
+            android:defaultValue="true" />
+        <CheckBoxPreference
+            android:key="ml_perf_host_fps"
+            android:title="@string/ml_perf_item_4"
+            android:dependency="ml_perf_on"
+            android:defaultValue="true" />
+        <CheckBoxPreference
+            android:key="ml_perf_device_fps"
+            android:title="@string/ml_perf_item_5"
+            android:dependency="ml_perf_on"
+            android:defaultValue="true" />
+        <CheckBoxPreference
+            android:key="ml_perf_drops"
+            android:title="@string/ml_perf_item_6"
+            android:dependency="ml_perf_on"
+            android:defaultValue="true" />
+        <CheckBoxPreference
+            android:key="ml_perf_res"
+            android:title="@string/ml_perf_item_7"
+            android:dependency="ml_perf_on"
+            android:defaultValue="true" />
     </PreferenceCategory>
 
     <PreferenceCategory android:title="@string/category_basic_settings"

@@ -10,6 +10,8 @@ import android.util.SparseIntArray;
 import android.view.MotionEvent;
 import android.view.View;
 
+import com.limelight.nvstream.input.KeyboardPacket;
+
 import java.util.HashSet;
 import java.util.Set;
 
@@ -20,12 +22,16 @@ import java.util.Set;
  */
 @SuppressLint("ViewConstructor")
 public class MLGlassKeyboard extends View {
+    /** 中/英: a lone Shift tap, which switches Chinese / English in Microsoft Pinyin and Google Pinyin on the PC */
+    private static final int CODE_IME = -100;
+    private static final int IME_TEXT = Color.rgb(0xFF, 0xBF, 0x4D);
+
     private static final Object[][][] ROWS = {
             {{"Esc", 0x1B, 1f}, {"1", 0x31, 1f}, {"2", 0x32, 1f}, {"3", 0x33, 1f}, {"4", 0x34, 1f}, {"5", 0x35, 1f}, {"6", 0x36, 1f}, {"7", 0x37, 1f}, {"8", 0x38, 1f}, {"9", 0x39, 1f}, {"0", 0x30, 1f}, {"-", 0xBD, 1f}, {"=", 0xBB, 1f}, {"⌫", 0x08, 1.5f}},
             {{"Tab", 0x09, 1.5f}, {"Q", 0x51, 1f}, {"W", 0x57, 1f}, {"E", 0x45, 1f}, {"R", 0x52, 1f}, {"T", 0x54, 1f}, {"Y", 0x59, 1f}, {"U", 0x55, 1f}, {"I", 0x49, 1f}, {"O", 0x4F, 1f}, {"P", 0x50, 1f}, {"[", 0xDB, 1f}, {"]", 0xDD, 1f}, {"\\", 0xDC, 1f}},
             {{"Caps", 0x14, 1.75f}, {"A", 0x41, 1f}, {"S", 0x53, 1f}, {"D", 0x44, 1f}, {"F", 0x46, 1f}, {"G", 0x47, 1f}, {"H", 0x48, 1f}, {"J", 0x4A, 1f}, {"K", 0x4B, 1f}, {"L", 0x4C, 1f}, {";", 0xBA, 1f}, {"'", 0xDE, 1f}, {"Enter", 0x0D, 1.75f}},
             {{"Shift", 0xA0, 2.25f}, {"Z", 0x5A, 1f}, {"X", 0x58, 1f}, {"C", 0x43, 1f}, {"V", 0x56, 1f}, {"B", 0x42, 1f}, {"N", 0x4E, 1f}, {"M", 0x4D, 1f}, {",", 0xBC, 1f}, {".", 0xBE, 1f}, {"/", 0xBF, 1f}, {"↑", 0x26, 1f}, {"Del", 0x2E, 1.25f}},
-            {{"Ctrl", 0xA2, 1.5f}, {"Win", 0x5B, 1.25f}, {"Alt", 0xA4, 1.25f}, {"空格", 0x20, 5.5f}, {"←", 0x25, 1f}, {"↓", 0x28, 1f}, {"→", 0x27, 1f}, {"收起", 0, 1.5f}},
+            {{"Ctrl", 0xA2, 1.5f}, {"Win", 0x5B, 1.25f}, {"Alt", 0xA4, 1.25f}, {"中/英", CODE_IME, 1.5f}, {"空格", 0x20, 5.0f}, {"←", 0x25, 1f}, {"↓", 0x28, 1f}, {"→", 0x27, 1f}, {"收起", 0, 1.25f}},
     };
 
     /** The drag bar on top: move the keyboard, dock it at the bottom, hide it */
@@ -87,10 +93,13 @@ public class MLGlassKeyboard extends View {
         }
         stroke.setStyle(Paint.Style.STROKE);
         stroke.setStrokeWidth(density);
-        stroke.setColor(Color.argb(89, 255, 255, 255));
-        text.setColor(Color.argb(235, 255, 255, 255));
+        stroke.setColor(Color.argb(128, 255, 255, 255));
+        text.setColor(Color.WHITE);
         text.setTextAlign(Paint.Align.CENTER);
-        setBackgroundColor(Color.argb(56, 0, 0, 0));
+        // Dark text shadow: readable on bright and dark pictures alike
+        text.setShadowLayer(2.5f * density, 0, density, Color.argb(200, 0, 0, 0));
+        barText.setShadowLayer(2.5f * density, 0, density, Color.argb(200, 0, 0, 0));
+        barText.setColor(Color.WHITE);
     }
 
     public void setBarListener(BarListener l) {
@@ -128,27 +137,43 @@ public class MLGlassKeyboard extends View {
         text.setTextSize(Math.min(20 * density, rowH * 0.42f));
     }
 
+    private final RectF whole = new RectF();
+    private static final String BAR_LABEL = "═══  拖动这里移动键盘  ═══";
+
     @Override
     protected void onDraw(Canvas canvas) {
-        float r = 7 * density;
-        // Drag bar: ⤓ 贴底 · ═══ · ▾ 收起
-        fill.setColor(Color.argb(90, 0, 0, 0));
-        canvas.drawRect(barRect, fill);
-        fill.setColor(Color.argb(40, 255, 255, 255));
+        float r = 7 * density, big = 12 * density;
+        // Whole keyboard: black 30 %, rounded, faint white border
+        whole.set(density / 2, density / 2, getWidth() - density / 2, getHeight() - density / 2);
+        fill.setColor(Color.argb(77, 0, 0, 0));
+        canvas.drawRoundRect(whole, big, big, fill);
+        int keyStroke = stroke.getColor();
+        stroke.setColor(Color.argb(60, 255, 255, 255));
+        canvas.drawRoundRect(whole, big, big, stroke);
+        stroke.setColor(keyStroke);
+
+        // Drag bar: ⤓ 贴底 · ═══ 拖动这里移动键盘 ═══ · ▾ 收起
+        fill.setColor(Color.argb(71, 0, 0, 0));
         canvas.drawRoundRect(dockBtn, r, r, fill);
         canvas.drawRoundRect(hideBtn, r, r, fill);
+        canvas.drawRoundRect(dockBtn, r, r, stroke);
+        canvas.drawRoundRect(hideBtn, r, r, stroke);
         Paint.FontMetrics bfm = barText.getFontMetrics();
         float by = barH / 2f - (bfm.ascent + bfm.descent) / 2f;
         canvas.drawText("⤓ 贴底", dockBtn.centerX(), by, barText);
         canvas.drawText("▾ 收起", hideBtn.centerX(), by, barText);
-        canvas.drawText("═══", getWidth() / 2f, by, barText);
+        float room = hideBtn.left - dockBtn.right - 8 * density;
+        canvas.drawText(barText.measureText(BAR_LABEL) <= room ? BAR_LABEL : "═══", getWidth() / 2f, by, barText);
+
         Paint.FontMetrics fm = text.getFontMetrics();
         for (int i = 0; i < count; i++) {
-            fill.setColor(lit[i] ? Color.argb(140, 51, 158, 255) : Color.argb(26, 255, 255, 255));
+            fill.setColor(lit[i] ? Color.argb(166, 51, 158, 255) : Color.argb(71, 0, 0, 0));
             canvas.drawRoundRect(rects[i], r, r, fill);
             canvas.drawRoundRect(rects[i], r, r, stroke);
+            text.setColor(codes[i] == CODE_IME ? IME_TEXT : Color.WHITE);
             canvas.drawText(names[i], rects[i].centerX(), rects[i].centerY() - (fm.ascent + fm.descent) / 2f, text);
         }
+        text.setColor(Color.WHITE);
     }
 
     private int keyAt(float x, float y) {
@@ -214,6 +239,21 @@ public class MLGlassKeyboard extends View {
             return;
         }
         int vk = codes[k];
+        if (vk == CODE_IME) {
+            // A lone Shift tap (no other key with it) = 中/英 in the PC's pinyin IME
+            final int index = k;
+            input.key(0xA0, true, KeyboardPacket.MODIFIER_SHIFT);
+            // Main-looper handler, not the view: the key-up must happen even if the keyboard closes
+            new android.os.Handler(android.os.Looper.getMainLooper())
+                    .postDelayed(() -> input.key(0xA0, false, (byte) 0), 40);
+            lit[index] = true;
+            invalidate();
+            postDelayed(() -> {
+                lit[index] = false;
+                invalidate();
+            }, 150);
+            return;
+        }
         if (vk == 0) {
             releaseAll();
             onClose.run();

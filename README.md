@@ -28,6 +28,9 @@ ML Touch adds touch controls for PC games that have no touch UI, when streaming 
   into the black space when a keyboard covers it. Portrait streaming works.
 - **可移动透明键盘 / Movable see-through keyboard**: drag the bar on top (═══) to move it anywhere,
   「⤓ 贴底」 docks it at the bottom again, 「▾ 收起」 hides it. The position is remembered.
+  Its 「中/英」 key sends a lone Shift tap, which switches Chinese / English in Microsoft Pinyin or Google Pinyin
+  on the PC (type with the PC's IME; its candidate window shows in the stream). Latched Win + 空格 = Win+Space.
+  High-contrast look (dark keys, white text with shadow) so it stays readable on any picture.
 - **键盘把手 / Keyboard handle**: a second, orange edge handle — swipe inward to show or hide the see-through
   keyboard; hold to move it (on by default, switch 「键盘把手」).
 - **把手外观 / Handle look**: length, thickness and opacity of both handles, on the side bar's 「⚙ 把手」 page

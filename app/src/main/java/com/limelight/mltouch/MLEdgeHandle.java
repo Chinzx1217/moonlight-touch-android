@@ -167,12 +167,36 @@ public class MLEdgeHandle extends View {
         float y = (getHeight() - bh) / 2f;
         bar.set(x, y, x + bw, y + bh);
         int alpha = Math.round(alphaPercent(c) * 2.55f);
-        paint.setColor(Color.argb(alpha * 2 / 3, 0, 0, 0));
-        canvas.drawRoundRect(bar.left - density, bar.top - density, bar.right + density, bar.bottom + density, bw, bw, paint);
+        // Soft dark shadow (two faint wider layers), so it shows on bright pictures too
+        paint.setStyle(Paint.Style.FILL);
+        float s1 = 3 * density, s2 = 1.8f * density;
+        paint.setColor(Color.argb(28, 0, 0, 0));
+        canvas.drawRoundRect(bar.left - s1, bar.top - s1 + density, bar.right + s1, bar.bottom + s1 + density, bw / 2 + s1, bw / 2 + s1, paint);
+        paint.setColor(Color.argb(45, 0, 0, 0));
+        canvas.drawRoundRect(bar.left - s2, bar.top - s2 + density, bar.right + s2, bar.bottom + s2 + density, bw / 2 + s2, bw / 2 + s2, paint);
+        // The pill at the chosen opacity
         int fill = picked ? (kind == KIND_SIDEBAR ? MLUi.ACCENT : color)
                 : Color.argb(alpha, Color.red(color), Color.green(color), Color.blue(color));
         paint.setColor(fill);
         canvas.drawRoundRect(bar, bw / 2, bw / 2, paint);
+        // 1 dp dark outline (black 55 %)
+        paint.setStyle(Paint.Style.STROKE);
+        paint.setStrokeWidth(density);
+        paint.setColor(Color.argb(140, 0, 0, 0));
+        canvas.drawRoundRect(bar, bw / 2, bw / 2, paint);
+        paint.setStyle(Paint.Style.FILL);
+        if (kind == KIND_KEYBOARD) {
+            // A small ⌨ above the line says what this handle is for
+            glyph.setTextSize(12 * density);
+            glyph.setColor(Color.argb(Math.max(alpha, 200), Color.red(color), Color.green(color), Color.blue(color)));
+            canvas.drawText("⌨", bar.centerX(), bar.top - 3 * density, glyph);
+        }
+    }
+
+    private final Paint glyph = new Paint(Paint.ANTI_ALIAS_FLAG);
+    {
+        glyph.setTextAlign(Paint.Align.CENTER);
+        glyph.setShadowLayer(2f, 0, 1f, Color.argb(200, 0, 0, 0));
     }
 
     @SuppressLint("ClickableViewAccessibility")

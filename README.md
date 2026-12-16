@@ -1,0 +1,38 @@
+# ML Touch (Moonlight Android touch mod)
+
+> **仅供学习交流使用。** 本项目是 [moonlight-android](https://github.com/moonlight-stream/moonlight-android) 的非官方修改版，与 Moonlight 官方无关，按 GPL-3.0 许可证开源（与上游相同，见 `LICENSE.txt`）。
+>
+> **For learning and research use only.** This is an unofficial modification of
+> [moonlight-android](https://github.com/moonlight-stream/moonlight-android), not affiliated with the
+> Moonlight project, released under GPL-3.0 like upstream (see `LICENSE.txt`).
+
+ML Touch adds touch controls for PC games that have no touch UI, when streaming from
+[Sunshine](https://github.com/LizardByte/Sunshine). It installs beside the official app
+(application id `com.mltouch.moonlight`).
+
+## 功能 / Features
+
+- **每次连接选择操作方式 / Control mode picker** at every connection, remembered per app:
+  按键层：动作游戏 / 按键层：射击游戏 / 多点触控直传 / 触控板鼠标 + 屏幕手柄 / 点哪里就点哪里 / 跟随设置页.
+- **多点触控直传 / Native multi-touch**: every finger is sent to the PC as a real touch (needs Sunshine with
+  native pen/touch enabled). A banner at stream start says whether the host accepts touch.
+  Four fingers open the keyboard.
+- **按键层 / Key layer**: a stick that presses WASD, game keys, drag to look around, tap to click;
+  layouts can be edited in the settings. Five fingers open the keyboard.
+- **右边缘面板 / Right-edge panel** (all modes): swipe left from the right edge for 键盘, Win, Esc, Tab,
+  Alt+Tab, Alt+F4, 任务管理器, 显示桌面, 复制, 粘贴, 全选, 截图.
+- **自定义屏幕按键 / Custom on-screen keys** (off by default): any keyboard key, mouse button or gamepad
+  button, placed anywhere, working in every mode.
+- Settings block 「触控操作（ML Touch）」 at the top of the settings page.
+
+## Building
+
+The GitHub Actions workflow (`.github/workflows/ci.yml`) builds one universal, unsigned release APK
+(armeabi-v7a, arm64-v8a, x86, x86_64). Sign it with your own key (`zipalign` + `apksigner`).
+
+Local build: Android Studio + NDK, `git submodule update --init --recursive`, then
+`./gradlew assembleNonRootRelease`.
+
+## Credits
+
+Moonlight for Android by Cameron Gutman, Diego Waxemberg, Aaron Neyer, Andrew Hennessy and contributors.

@@ -1,0 +1,124 @@
+package com.limelight.mltouch;
+
+import android.content.Context;
+import android.content.Intent;
+import android.content.SharedPreferences;
+import android.preference.PreferenceManager;
+
+/**
+ * ML Touch: every setting of the touch mod, kept in the app's default preferences
+ * (the same file the settings page writes), plus the per-app memory of the last mode.
+ */
+public final class MLSettings {
+    private MLSettings() {}
+
+    // Control modes, same numbers as the iOS version
+    public static final int MODE_FOLLOW = 0;       // whatever the settings page says (original behaviour)
+    public static final int MODE_TRACKPAD = 1;     // trackpad mouse + on-screen controller
+    public static final int MODE_ABSOLUTE = 2;     // tap = click at that spot
+    public static final int MODE_NATIVE = 3;       // real multi-touch passed to the host (Sunshine)
+    public static final int MODE_KEYS_ACTION = 4;  // key layer, action game keys
+    public static final int MODE_KEYS_SHOOTER = 5; // key layer, shooter keys
+
+    public static final String EXTRA_MODE = "com.mltouch.TOUCH_MODE";
+
+    // Preference keys (also used by res/xml/preferences.xml)
+    public static final String KEY_DEFAULT_MODE = "ml_default_mode";   // "ask" or a mode number
+    public static final String KEY_SENSITIVITY = "ml_sensitivity";     // x10, 5..60
+    public static final String KEY_SCALE = "ml_key_scale";             // percent, 60..160
+    public static final String KEY_ALPHA = "ml_key_alpha";             // percent, 20..100
+    public static final String KEY_TAP_STYLE = "ml_tap_style";         // "trackpad" or "direct"
+    public static final String KEY_CUSTOM_ENABLED = "ml_custom_keys_enabled";
+    public static final String KEY_CUSTOM_KEYS = "ml_custom_keys";     // JSON list
+    public static final String KEY_EDIT_ACTION = "ml_edit_action";
+    public static final String KEY_EDIT_SHOOTER = "ml_edit_shooter";
+    public static final String KEY_EDIT_CUSTOM = "ml_edit_custom";
+
+    public static SharedPreferences prefs(Context c) {
+        return PreferenceManager.getDefaultSharedPreferences(c);
+    }
+
+    private static int clampInt(SharedPreferences p, String key, int def, int min, int max) {
+        int v;
+        try {
+            v = p.getInt(key, def);
+        } catch (ClassCastException e) {
+            v = def;
+        }
+        return Math.max(min, Math.min(max, v));
+    }
+
+    public static float sensitivity(Context c) {
+        return clampInt(prefs(c), KEY_SENSITIVITY, 20, 5, 60) / 10.0f;
+    }
+
+    public static float keyScale(Context c) {
+        return clampInt(prefs(c), KEY_SCALE, 100, 60, 160) / 100.0f;
+    }
+
+    public static float keyAlpha(Context c) {
+        return clampInt(prefs(c), KEY_ALPHA, 100, 20, 100) / 100.0f;
+    }
+
+    public static boolean directTap(Context c) {
+        return "direct".equals(prefs(c).getString(KEY_TAP_STYLE, "trackpad"));
+    }
+
+    public static boolean customKeysEnabled(Context c) {
+        return prefs(c).getBoolean(KEY_CUSTOM_ENABLED, false);
+    }
+
+    public static void setCustomKeysEnabled(Context c, boolean on) {
+        prefs(c).edit().putBoolean(KEY_CUSTOM_ENABLED, on).apply();
+    }
+
+    /** -1 = ask at every connection, else a fixed mode */
+    public static int fixedMode(Context c) {
+        String s = prefs(c).getString(KEY_DEFAULT_MODE, "ask");
+        if (s == null || "ask".equals(s)) {
+            return -1;
+        }
+        try {
+            int m = Integer.parseInt(s);
+            return (m >= MODE_FOLLOW && m <= MODE_KEYS_SHOOTER) ? m : -1;
+        } catch (NumberFormatException e) {
+            return -1;
+        }
+    }
+
+    static String appKey(String pcUuid, int appId) {
+        return "mlTouchMode." + pcUuid + "." + appId;
+    }
+
+    /** Last mode picked for this app, or -1 */
+    public static int lastModeForApp(Context c, String pcUuid, int appId) {
+        return prefs(c).getInt(appKey(pcUuid, appId), -1);
+    }
+
+    public static void rememberModeForApp(Context c, String pcUuid, int appId, int mode) {
+        prefs(c).edit().putInt(appKey(pcUuid, appId), mode).apply();
+    }
+
+    /**
+     * The mode for the stream that is starting: the one picked in the dialog (intent extra),
+     * else a fixed mode from settings, else the last one used for this app (shortcuts),
+     * else follow the settings page.
+     */
+    public static int sessionMode(Context c, Intent intent, String pcUuid, int appId) {
+        int mode = intent.getIntExtra(EXTRA_MODE, -1);
+        if (mode < 0) {
+            mode = fixedMode(c);
+        }
+        if (mode < 0 && pcUuid != null) {
+            mode = lastModeForApp(c, pcUuid, appId);
+        }
+        if (mode < MODE_FOLLOW || mode > MODE_KEYS_SHOOTER) {
+            mode = MODE_FOLLOW;
+        }
+        return mode;
+    }
+
+    public static boolean isKeyLayer(int mode) {
+        return mode == MODE_KEYS_ACTION || mode == MODE_KEYS_SHOOTER;
+    }
+}

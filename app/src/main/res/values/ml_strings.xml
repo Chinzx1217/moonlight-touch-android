@@ -1,0 +1,49 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- ML Touch: texts of the touch mod (Simplified Chinese in every language) -->
+<resources>
+    <string name="ml_category">触控操作（ML Touch）</string>
+    <string name="ml_default_mode_title">连接时的操作方式</string>
+    <string name="ml_sensitivity_title">按键层：视角灵敏度</string>
+    <string name="ml_sensitivity_summary">在空白处拖动时鼠标移动的快慢</string>
+    <string name="ml_suffix_times">倍</string>
+    <string name="ml_scale_title">按键层：按键大小</string>
+    <string name="ml_scale_summary">按键层与自定义按键的大小</string>
+    <string name="ml_alpha_title">按键层：按键不透明度</string>
+    <string name="ml_alpha_summary">串流时按键的不透明度</string>
+    <string name="ml_tap_title">按键层：空白处点击</string>
+    <string name="ml_edit_action_title">按键层：编辑动作键位</string>
+    <string name="ml_edit_shooter_title">按键层：编辑射击键位</string>
+    <string name="ml_edit_layout_summary">拖动按键和摇杆到顺手的位置。按键层中五指同时点屏幕可呼出键盘</string>
+    <string name="ml_custom_title">自定义屏幕按键</string>
+    <string name="ml_custom_summary">在任何操作方式下显示自己添加的键盘 / 鼠标 / 手柄按键（默认关闭）</string>
+    <string name="ml_edit_custom_title">编辑自定义按键</string>
+    <string name="ml_edit_custom_summary">添加、拖动、删除按键。串流中也可从屏幕右边缘滑出的面板进入</string>
+
+    <string-array name="ml_default_mode_names">
+        <item>每次询问</item>
+        <item>按键层：动作游戏</item>
+        <item>按键层：射击游戏</item>
+        <item>多点触控直传</item>
+        <item>触控板鼠标 + 屏幕手柄</item>
+        <item>点哪里就点哪里</item>
+        <item>跟随设置页</item>
+    </string-array>
+    <string-array name="ml_default_mode_values" translatable="false">
+        <item>ask</item>
+        <item>4</item>
+        <item>5</item>
+        <item>3</item>
+        <item>1</item>
+        <item>2</item>
+        <item>0</item>
+    </string-array>
+
+    <string-array name="ml_tap_names">
+        <item>触控板式（长按 0.5 秒松开 = 右键，长按后移动 = 拖动）</item>
+        <item>点哪里就点哪里（长按 = 按住右键）</item>
+    </string-array>
+    <string-array name="ml_tap_values" translatable="false">
+        <item>trackpad</item>
+        <item>direct</item>
+    </string-array>
+</resources>

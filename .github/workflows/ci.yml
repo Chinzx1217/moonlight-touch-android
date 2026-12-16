@@ -1,0 +1,57 @@
+name: Build ML Touch APK
+
+on:
+  push:
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          submodules: recursive
+
+      - name: Set up JDK
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: 25
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v6
+
+      - name: Accept Android SDK licenses
+        run: |
+          set +o pipefail
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null
+
+      # One universal APK (all ABIs), release build, unsigned: it is signed afterwards
+      # on the maintainer's PC so updates keep the same signature.
+      - name: Build release APK and lint
+        run: ./gradlew assembleNonRootRelease lintNonRootRelease
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v7
+        with:
+          name: ml-touch-apk
+          path: app/build/outputs/apk/nonRoot/release/*.apk
+          if-no-files-found: error
+
+      - name: Upload lint reports
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: lint-reports
+          path: app/build/reports/lint-results-*.html
+          if-no-files-found: ignore

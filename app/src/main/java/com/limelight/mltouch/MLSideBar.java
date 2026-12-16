@@ -2,12 +2,7 @@ package com.limelight.mltouch;
 
 import android.annotation.SuppressLint;
 import android.content.Context;
-import android.graphics.Canvas;
 import android.graphics.Color;
-import android.graphics.Paint;
-import android.graphics.Rect;
-import android.graphics.RectF;
-import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
 import android.util.TypedValue;
@@ -25,7 +20,6 @@ import android.widget.Toast;
 import com.limelight.nvstream.jni.MoonBridge;
 
 import java.util.ArrayList;
-import java.util.Collections;
 import java.util.List;
 import java.util.Locale;
 
@@ -51,6 +45,8 @@ public class MLSideBar extends FrameLayout {
         void perfChanged();
         void endStream();
         void reconnect(int width, int height, int fps, int kbps);
+        /** Handle length / thickness / opacity or the keyboard handle switch changed */
+        void handlesChanged();
     }
 
     private static final int GREEN = Color.rgb(46, 184, 92);
@@ -60,12 +56,11 @@ public class MLSideBar extends FrameLayout {
     private final MLInput input;
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final float density;
-    private final Handle handle;
+    private final MLEdgeHandle handle;
     private final FrameLayout card;
     private final LinearLayout content;
     private boolean open;
     private boolean left;
-    private float handleY;
 
     // Main page pieces that refresh
     private TextView latency;
@@ -99,8 +94,6 @@ public class MLSideBar extends FrameLayout {
         density = c.getResources().getDisplayMetrics().density;
         setVisibility(GONE);
         // Transparent on purpose: the video stays exactly as it is
-        left = MLSettings.prefs(c).getBoolean(MLSettings.KEY_HANDLE_LEFT, false);
-        handleY = MLSettings.prefs(c).getFloat(MLSettings.KEY_HANDLE_Y, 0.5f);
 
         card = new FrameLayout(c);
         card.setBackground(MLUi.rounded(MLUi.PANEL, dp(20)));
@@ -115,7 +108,11 @@ public class MLSideBar extends FrameLayout {
         card.addView(scroll, new LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         addView(card, new LayoutParams(dp(310), ViewGroup.LayoutParams.MATCH_PARENT));
 
-        handle = new Handle(c);
+        handle = new MLEdgeHandle(c, MLEdgeHandle.KIND_SIDEBAR, Color.WHITE, () -> {
+            if (!open) {
+                open();
+            }
+        });
     }
 
     private int dp(float v) {
@@ -127,29 +124,9 @@ public class MLSideBar extends FrameLayout {
         return handle;
     }
 
-    public static int handleWidthPx(Context c) {
-        return MLUi.dp(c, 34);
-    }
-
-    public static int handleHeightPx(Context c) {
-        return MLUi.dp(c, 96);
-    }
-
     /** Puts the handle at its saved side and height; call after the layout size changes */
     public void placeHandle() {
-        ViewGroup parent = (ViewGroup) handle.getParent();
-        if (parent == null || parent.getWidth() == 0) {
-            return;
-        }
-        int w = parent.getWidth(), h = parent.getHeight();
-        int hw = handleWidthPx(getContext()), hh = handleHeightPx(getContext());
-        FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(hw, hh, Gravity.TOP | Gravity.START);
-        lp.leftMargin = left ? 0 : w - hw;
-        lp.topMargin = Math.max(0, Math.min(h - hh, (int) (handleY * h) - hh / 2));
-        handle.setTranslationX(0);
-        handle.setTranslationY(0);
-        handle.setLayoutParams(lp);
-        handle.invalidate();
+        handle.place();
     }
 
     public boolean isOpen() {
@@ -163,6 +140,7 @@ public class MLSideBar extends FrameLayout {
             return;
         }
         open = true;
+        left = handle.isLeft();
         int w = getWidth() > 0 ? getWidth() : ((View) handle.getParent()).getWidth();
         int h = getHeight() > 0 ? getHeight() : ((View) handle.getParent()).getHeight();
         int cw = Math.min(dp(310), w - dp(70));
@@ -422,6 +400,10 @@ public class MLSideBar extends FrameLayout {
         });
         tiles.add(gyro);
 
+        MLUi.Tile handles = tile("⚙\n把手", 14);
+        handles.setOnClickListener(v -> showHandles());
+        tiles.add(handles);
+
         addGrid(tiles, 3, 72);
 
         addNote("键盘：长按 = 透明键盘 · 自定义按键：长按 = 编辑");
@@ -663,6 +645,82 @@ public class MLSideBar extends FrameLayout {
         content.addView(apply, alp);
     }
 
+    // ---- 把手 page ----
+
+    private interface IntSetter {
+        void set(int v);
+    }
+
+    private void addSlider(final String title, final String unit, int min, int max, int value, final IntSetter setter) {
+        final TextView label = text(title + "：" + value + unit, 13, Color.argb(170, 255, 255, 255), true);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.topMargin = dp(12);
+        content.addView(label, lp);
+        final int lo = min;
+        SeekBar bar = new SeekBar(getContext());
+        bar.setMax(max - min);
+        bar.setProgress(value - min);
+        bar.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+            @Override
+            public void onProgressChanged(SeekBar s, int p, boolean fromUser) {
+                label.setText(title + "：" + (p + lo) + unit);
+                if (fromUser) {
+                    setter.set(p + lo);
+                }
+            }
+
+            @Override
+            public void onStartTrackingTouch(SeekBar s) {}
+
+            @Override
+            public void onStopTrackingTouch(SeekBar s) {}
+        });
+        content.addView(bar, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(40)));
+    }
+
+    private void showHandles() {
+        content.removeAllViews();
+        latency = null;
+        info = null;
+        final Context c = getContext();
+        addBackHeader("把手");
+        addSlider("长度", " dp", 30, 160, MLEdgeHandle.lengthDp(c), v -> {
+            MLSettings.prefs(c).edit().putInt(MLEdgeHandle.KEY_LEN, v).apply();
+            host.handlesChanged();
+        });
+        addSlider("粗细", " dp", 3, 14, MLEdgeHandle.thicknessDp(c), v -> {
+            MLSettings.prefs(c).edit().putInt(MLEdgeHandle.KEY_THICK, v).apply();
+            host.handlesChanged();
+        });
+        addSlider("不透明度", " %", 20, 100, MLEdgeHandle.alphaPercent(c), v -> {
+            MLSettings.prefs(c).edit().putInt(MLEdgeHandle.KEY_ALPHA, v).apply();
+            host.handlesChanged();
+        });
+
+        addSection("键盘把手（橙色，向内滑 = 打开 / 收起透明键盘）");
+        final List<MLUi.Tile> chips = new ArrayList<>();
+        final MLUi.Tile on = tile("开", 14);
+        final MLUi.Tile off = tile("关", 14);
+        on.setChosen(MLSettings.kbHandleOn(c));
+        off.setChosen(!MLSettings.kbHandleOn(c));
+        on.setOnClickListener(v -> {
+            MLSettings.setKbHandleOn(c, true);
+            on.setChosen(true);
+            off.setChosen(false);
+            host.handlesChanged();
+        });
+        off.setOnClickListener(v -> {
+            MLSettings.setKbHandleOn(c, false);
+            on.setChosen(false);
+            off.setChosen(true);
+            host.handlesChanged();
+        });
+        chips.add(on);
+        chips.add(off);
+        addGrid(chips, 2, 40);
+        addNote("两个把手都可以长按 0.45 秒后拖动，松手会贴到较近的一边。");
+    }
+
     // ---- 性能显示 page ----
 
     private void showPerf() {
@@ -701,101 +759,6 @@ public class MLSideBar extends FrameLayout {
         }
         addGrid(tiles, 2, 44);
         addNote("每秒更新一次，显示在左上角。估算总延迟 = 网络 + 电脑处理 + 设备。");
-    }
-
-    // ---- The handle ----
-
-    private class Handle extends View {
-        private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
-        private final RectF bar = new RectF();
-        private final List<Rect> exclusion = new ArrayList<>();
-        private float sx, sy;
-        private boolean picked, opened;
-        private final Runnable pick = () -> {
-            picked = true;
-            setScaleX(1.25f);
-            setScaleY(1.25f);
-            invalidate();
-        };
-
-        Handle(Context c) {
-            super(c);
-            exclusion.add(new Rect());
-        }
-
-        @Override
-        protected void onLayout(boolean changed, int l, int t, int r, int b) {
-            super.onLayout(changed, l, t, r, b);
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                // The system back swipe must not take the swipe that opens the bar
-                exclusion.get(0).set(0, 0, r - l, b - t);
-                setSystemGestureExclusionRects(Collections.unmodifiableList(exclusion));
-            }
-        }
-
-        @Override
-        protected void onDraw(Canvas canvas) {
-            float bw = 6 * density, bh = 64 * density, inset = 9 * density;
-            float x = left ? inset : getWidth() - inset - bw;
-            float y = (getHeight() - bh) / 2f;
-            bar.set(x, y, x + bw, y + bh);
-            paint.setColor(Color.argb(90, 0, 0, 0));
-            canvas.drawRoundRect(bar.left - density, bar.top - density, bar.right + density, bar.bottom + density, bw, bw, paint);
-            paint.setColor(picked ? MLUi.ACCENT : Color.argb(140, 255, 255, 255));
-            canvas.drawRoundRect(bar, bw / 2, bw / 2, paint);
-        }
-
-        @SuppressLint("ClickableViewAccessibility")
-        @Override
-        public boolean onTouchEvent(MotionEvent e) {
-            switch (e.getActionMasked()) {
-                case MotionEvent.ACTION_DOWN:
-                    sx = e.getRawX();
-                    sy = e.getRawY();
-                    picked = false;
-                    opened = false;
-                    handler.postDelayed(pick, 450);
-                    return true;
-                case MotionEvent.ACTION_MOVE: {
-                    float dx = e.getRawX() - sx, dy = e.getRawY() - sy;
-                    if (picked) {
-                        setTranslationX(dx);
-                        setTranslationY(dy);
-                        return true;
-                    }
-                    if (Math.hypot(dx, dy) > 10 * density) {
-                        handler.removeCallbacks(pick);
-                    }
-                    float inward = left ? dx : -dx;
-                    if (!opened && !open && inward > 28 * density && Math.abs(dy) < inward * 1.2f) {
-                        opened = true;
-                        open();
-                    }
-                    return true;
-                }
-                case MotionEvent.ACTION_UP:
-                case MotionEvent.ACTION_CANCEL:
-                    handler.removeCallbacks(pick);
-                    if (picked) {
-                        picked = false;
-                        setScaleX(1f);
-                        setScaleY(1f);
-                        View parent = (View) getParent();
-                        float cx = getLeft() + getTranslationX() + getWidth() / 2f;
-                        float cy = getTop() + getTranslationY() + getHeight() / 2f;
-                        left = cx < parent.getWidth() / 2f;
-                        handleY = Math.max(0.05f, Math.min(0.95f, cy / parent.getHeight()));
-                        MLSettings.prefs(getContext()).edit()
-                                .putBoolean(MLSettings.KEY_HANDLE_LEFT, left)
-                                .putFloat(MLSettings.KEY_HANDLE_Y, handleY).apply();
-                        placeHandle();
-                    }
-                    // A plain tap does nothing on purpose
-                    return true;
-                default:
-                    return true;
-            }
-        }
     }
 
     /** Shown once when a feature needs something the device lacks */

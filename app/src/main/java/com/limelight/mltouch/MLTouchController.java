@@ -39,7 +39,8 @@ public class MLTouchController implements MLSideBar.Host, MLCustomKeyView.Listen
     private MLKeyOverlay keyOverlay;
     private final List<MLCustomKeyView> customViews = new ArrayList<>();
     private final MLSideBar sideBar;
-    private final View handle;
+    private final MLEdgeHandle handle;
+    private final MLEdgeHandle kbHandle;
     private MLCustomKeysEditor editor;
     private TextView banner;
     private boolean hidden;
@@ -75,9 +76,19 @@ public class MLTouchController implements MLSideBar.Host, MLCustomKeyView.Listen
         buildCustomKeys();
 
         sideBar = new MLSideBar(activity, input, this);
-        handle = sideBar.getHandle();
-        parent.addView(handle, new FrameLayout.LayoutParams(
-                MLSideBar.handleWidthPx(activity), MLSideBar.handleHeightPx(activity), Gravity.TOP | Gravity.END));
+        handle = (MLEdgeHandle) sideBar.getHandle();
+        parent.addView(handle, new FrameLayout.LayoutParams(1, 1, Gravity.TOP | Gravity.START));
+        // The orange keyboard handle: swipe inward = show / hide the see-through keyboard
+        kbHandle = new MLEdgeHandle(activity, MLEdgeHandle.KIND_KEYBOARD, MLEdgeHandle.ORANGE, () -> {
+            if (glass != null) {
+                hideGlass();
+            }
+            else {
+                showGlass();
+            }
+        });
+        kbHandle.setVisibility(MLSettings.kbHandleOn(activity) ? View.VISIBLE : View.GONE);
+        parent.addView(kbHandle, new FrameLayout.LayoutParams(1, 1, Gravity.TOP | Gravity.START));
         parent.addView(sideBar, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
@@ -100,14 +111,18 @@ public class MLTouchController implements MLSideBar.Host, MLCustomKeyView.Listen
                 handler.post(() -> {
                     placeCustomKeys();
                     sideBar.placeHandle();
+                    kbHandle.place();
                     if (glass != null) {
-                        glass.setLayoutParams(glassParams());
+                        placeGlass();
                     }
                     updateLift();
                 });
             }
         });
-        handler.post(sideBar::placeHandle);
+        handler.post(() -> {
+            sideBar.placeHandle();
+            kbHandle.place();
+        });
     }
 
     public int getMode() {
@@ -260,6 +275,13 @@ public class MLTouchController implements MLSideBar.Host, MLCustomKeyView.Listen
     }
 
     @Override
+    public void handlesChanged() {
+        handle.place();
+        kbHandle.place();
+        kbHandle.setVisibility(!hidden && MLSettings.kbHandleOn(activity) ? View.VISIBLE : View.GONE);
+    }
+
+    @Override
     public void endStream() {
         releaseAll();
         input.endStream();
@@ -392,12 +414,83 @@ public class MLTouchController implements MLSideBar.Host, MLCustomKeyView.Listen
                 keyRow::rebuild);
     }
 
-    private FrameLayout.LayoutParams glassParams() {
+    private int glassHeight() {
         int h = parent.getHeight();
         boolean landscape = parent.getWidth() > h;
-        int gh = (int) (h * (landscape ? 0.42f : 0.30f));
-        return new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, Math.max(gh, 1), Gravity.BOTTOM);
+        return Math.max(1, (int) (h * (landscape ? 0.42f : 0.30f)) + MLGlassKeyboard.barHeightPx(activity));
     }
+
+    private int floatingWidth() {
+        int w = parent.getWidth();
+        return parent.getWidth() > parent.getHeight() ? (int) (w * 0.8f) : w;
+    }
+
+    private boolean glassDocked() {
+        return MLSettings.kbPosition(activity) == null;
+    }
+
+    /** Docked at the bottom (default), or floating where it was left */
+    private void placeGlass() {
+        int gh = glassHeight();
+        float[] pos = MLSettings.kbPosition(activity);
+        if (pos == null) {
+            glass.setTranslationX(0);
+            glass.setTranslationY(0);
+            glass.setLayoutParams(new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, gh, Gravity.BOTTOM));
+        }
+        else {
+            int gw = floatingWidth();
+            glass.setLayoutParams(new FrameLayout.LayoutParams(gw, gh, Gravity.TOP | Gravity.START));
+            moveGlass(pos[0] * parent.getWidth(), pos[1] * parent.getHeight(), gw, gh);
+        }
+    }
+
+    private void moveGlass(float x, float y, int gw, int gh) {
+        x = Math.max(0, Math.min(parent.getWidth() - gw, x));
+        y = Math.max(0, Math.min(parent.getHeight() - gh, y));
+        glass.setTranslationX(x);
+        glass.setTranslationY(y);
+    }
+
+    private final MLGlassKeyboard.BarListener glassBar = new MLGlassKeyboard.BarListener() {
+        @Override
+        public void onMove(float x, float y) {
+            if (glass == null) {
+                return;
+            }
+            int gh = glassHeight(), gw = floatingWidth();
+            FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) glass.getLayoutParams();
+            if (lp.gravity != (Gravity.TOP | Gravity.START)) {
+                // Leaving the bottom dock: float at the top-left corner + translation,
+                // laid out at once so the next finger positions are already right
+                glass.setLayoutParams(new FrameLayout.LayoutParams(gw, gh, Gravity.TOP | Gravity.START));
+                glass.layout(0, 0, gw, gh);
+                updateLift(); // a floating keyboard never moves the video
+            }
+            moveGlass(x, y, gw, gh);
+        }
+
+        @Override
+        public void onMoveEnd() {
+            if (glass == null || parent.getWidth() == 0) {
+                return;
+            }
+            FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) glass.getLayoutParams();
+            if (lp.gravity == (Gravity.TOP | Gravity.START)) {
+                MLSettings.setKbPosition(activity, new float[] {
+                        glass.getTranslationX() / parent.getWidth(), glass.getTranslationY() / parent.getHeight()});
+            }
+        }
+
+        @Override
+        public void onDock() {
+            MLSettings.setKbPosition(activity, null);
+            if (glass != null) {
+                placeGlass();
+                updateLift();
+            }
+        }
+    };
 
     public void showGlass() {
         if (glass != null) {
@@ -407,7 +500,9 @@ public class MLTouchController implements MLSideBar.Host, MLCustomKeyView.Listen
             hideSystemKeyboard();
         }
         glass = new MLGlassKeyboard(activity, input, this::hideGlass);
-        parent.addView(glass, glassParams());
+        glass.setBarListener(glassBar);
+        parent.addView(glass, new FrameLayout.LayoutParams(1, 1));
+        placeGlass();
         glass.bringToFront();
         updateLift();
     }
@@ -429,7 +524,10 @@ public class MLTouchController implements MLSideBar.Host, MLCustomKeyView.Listen
     private void updateLift() {
         int cover = 0;
         if (glass != null) {
-            cover = glass.getLayoutParams().height;
+            // Only a keyboard docked at the bottom covers the video's bottom edge
+            if (((FrameLayout.LayoutParams) glass.getLayoutParams()).gravity == Gravity.BOTTOM) {
+                cover = glass.getLayoutParams().height;
+            }
         }
         else if (imeHeight > 0) {
             cover = imeHeight + MLKeyRow.heightPx(activity);
@@ -476,6 +574,7 @@ public class MLTouchController implements MLSideBar.Host, MLCustomKeyView.Listen
             v.bringToFront();
         }
         handle.bringToFront();
+        kbHandle.bringToFront();
         if (keyRow.getVisibility() == View.VISIBLE) {
             keyRow.bringToFront();
         }
@@ -536,6 +635,7 @@ public class MLTouchController implements MLSideBar.Host, MLCustomKeyView.Listen
             v.setVisibility(vis);
         }
         handle.setVisibility(vis);
+        kbHandle.setVisibility(!hide && MLSettings.kbHandleOn(activity) ? View.VISIBLE : View.GONE);
     }
 
     /** Pause / resume of the game screen: sensors off while it is not in front */

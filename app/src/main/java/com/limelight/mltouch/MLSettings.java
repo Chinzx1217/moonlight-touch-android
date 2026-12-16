@@ -129,6 +129,38 @@ public final class MLSettings {
     public static final String KEY_KEY_ROW = "ml_key_row";        // comma separated Windows keys
     public static final String KEY_HANDLE_LEFT = "ml_handle_left";
     public static final String KEY_HANDLE_Y = "ml_handle_y";
+    // The see-through keyboard: its own edge handle and where it floats
+    public static final String KEY_KB_HANDLE_ON = "mlKbHandleOn";      // default on
+    public static final String KEY_KB_HANDLE_SIDE = "mlKbHandleSide";  // "left" / "right", absent = side-bar side
+    public static final String KEY_KB_HANDLE_Y = "mlKbHandleY";        // fraction, default 0.75
+    public static final String KEY_KB_X = "mlKbX";                     // fraction, -1 / absent = docked at the bottom
+    public static final String KEY_KB_Y = "mlKbY";
+
+    public static boolean kbHandleOn(Context c) {
+        return prefs(c).getBoolean(KEY_KB_HANDLE_ON, true);
+    }
+
+    public static void setKbHandleOn(Context c, boolean on) {
+        prefs(c).edit().putBoolean(KEY_KB_HANDLE_ON, on).apply();
+    }
+
+    /** {x, y} fractions of the floating keyboard, or null when docked at the bottom */
+    public static float[] kbPosition(Context c) {
+        SharedPreferences p = prefs(c);
+        float x = p.getFloat(KEY_KB_X, -1f), y = p.getFloat(KEY_KB_Y, -1f);
+        return (x < 0 || y < 0) ? null : new float[] {x, y};
+    }
+
+    public static void setKbPosition(Context c, float[] xy) {
+        SharedPreferences.Editor e = prefs(c).edit();
+        if (xy == null) {
+            e.putFloat(KEY_KB_X, -1f).putFloat(KEY_KB_Y, -1f);
+        }
+        else {
+            e.putFloat(KEY_KB_X, xy[0]).putFloat(KEY_KB_Y, xy[1]);
+        }
+        e.apply();
+    }
 
     public static boolean padTypePS(Context c) {
         return "ps".equals(prefs(c).getString(KEY_PAD_TYPE, "xbox"));

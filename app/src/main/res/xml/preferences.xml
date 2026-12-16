@@ -64,6 +64,38 @@
             android:key="ml_edit_custom"
             android:title="@string/ml_edit_custom_title"
             android:summary="@string/ml_edit_custom_summary" />
+        <CheckBoxPreference
+            android:key="mlKbHandleOn"
+            android:title="@string/ml_kb_handle_title"
+            android:summary="@string/ml_kb_handle_summary"
+            android:defaultValue="true" />
+        <com.limelight.preferences.SeekBarPreference
+            android:key="mlHandleLen"
+            android:title="@string/ml_handle_len_title"
+            android:summary="@string/ml_handle_look_summary"
+            android:dialogMessage="@string/ml_handle_look_summary"
+            seekbar:min="30"
+            android:max="160"
+            android:text="@string/ml_suffix_dp"
+            android:defaultValue="64" />
+        <com.limelight.preferences.SeekBarPreference
+            android:key="mlHandleThick"
+            android:title="@string/ml_handle_thick_title"
+            android:summary="@string/ml_handle_look_summary"
+            android:dialogMessage="@string/ml_handle_look_summary"
+            seekbar:min="3"
+            android:max="14"
+            android:text="@string/ml_suffix_dp"
+            android:defaultValue="6" />
+        <com.limelight.preferences.SeekBarPreference
+            android:key="mlHandleAlpha"
+            android:title="@string/ml_handle_alpha_title"
+            android:summary="@string/ml_handle_look_summary"
+            android:dialogMessage="@string/ml_handle_look_summary"
+            seekbar:min="20"
+            android:max="100"
+            android:text="@string/suffix_seekbar_deadzone"
+            android:defaultValue="55" />
         <ListPreference
             android:key="ml_res_follow"
             android:title="@string/ml_res_follow_title"

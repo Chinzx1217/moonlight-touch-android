@@ -26,6 +26,12 @@ ML Touch adds touch controls for PC games that have no touch UI, when streaming 
 - **键盘 / Keyboards**: the system keyboard with our own editable key row above it, real IME text input
   (Chinese works, only committed text is sent), and a see-through multi-touch keyboard. The video moves up
   into the black space when a keyboard covers it. Portrait streaming works.
+- **可移动透明键盘 / Movable see-through keyboard**: drag the bar on top (═══) to move it anywhere,
+  「⤓ 贴底」 docks it at the bottom again, 「▾ 收起」 hides it. The position is remembered.
+- **键盘把手 / Keyboard handle**: a second, orange edge handle — swipe inward to show or hide the see-through
+  keyboard; hold to move it (on by default, switch 「键盘把手」).
+- **把手外观 / Handle look**: length, thickness and opacity of both handles, on the side bar's 「⚙ 把手」 page
+  (applied live) and in the settings.
 - **自定义屏幕按键 / Custom on-screen keys** (off by default): any keyboard key, mouse button or gamepad
   button, placed anywhere, working in every mode.
 - **性能显示 / Performance box** (off by default, each line switchable), **超低延迟模式 / ultra-low latency**

@@ -28,8 +28,23 @@ public class MLGlassKeyboard extends View {
             {{"Ctrl", 0xA2, 1.5f}, {"Win", 0x5B, 1.25f}, {"Alt", 0xA4, 1.25f}, {"空格", 0x20, 5.5f}, {"←", 0x25, 1f}, {"↓", 0x28, 1f}, {"→", 0x27, 1f}, {"收起", 0, 1.5f}},
     };
 
+    /** The drag bar on top: move the keyboard, dock it at the bottom, hide it */
+    public interface BarListener {
+        /** New top-left of the keyboard in the parent's coordinates, while dragging */
+        void onMove(float x, float y);
+        void onMoveEnd();
+        void onDock();
+    }
+
     private final MLInput input;
     private final Runnable onClose;
+    private BarListener barListener;
+    private final float barH;
+    private final RectF dockBtn = new RectF(), hideBtn = new RectF(), barRect = new RectF();
+    private int barPointer = -1;
+    private int barTarget; // 0 drag, 1 dock button, 2 hide button
+    private float grabX, grabY;
+    private final Paint barText = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final int count;
     private final String[] names;
     private final int[] codes;
@@ -47,6 +62,11 @@ public class MLGlassKeyboard extends View {
         this.input = input;
         this.onClose = onClose;
         density = c.getResources().getDisplayMetrics().density;
+        barH = 28 * density;
+        barText.setColor(Color.argb(220, 255, 255, 255));
+        barText.setTextAlign(Paint.Align.CENTER);
+        barText.setTextSize(13 * density);
+        barText.setFakeBoldText(true);
         int n = 0;
         for (Object[][] row : ROWS) {
             n += row.length;
@@ -73,9 +93,23 @@ public class MLGlassKeyboard extends View {
         setBackgroundColor(Color.argb(56, 0, 0, 0));
     }
 
+    public void setBarListener(BarListener l) {
+        barListener = l;
+    }
+
+    /** Height of the drag bar, added on top of the keys */
+    public static int barHeightPx(Context c) {
+        return (int) (28 * c.getResources().getDisplayMetrics().density + 0.5f);
+    }
+
     @Override
     protected void onSizeChanged(int w, int h, int ow, int oh) {
         float pad = 6 * density, gap = 5 * density;
+        barRect.set(0, 0, w, barH);
+        dockBtn.set(pad, 3 * density, pad + 78 * density, barH - 3 * density);
+        hideBtn.set(w - pad - 78 * density, 3 * density, w - pad, barH - 3 * density);
+        float top = barH;
+        h -= (int) barH;
         float rowH = (h - pad * 2 - gap * (ROWS.length - 1)) / ROWS.length;
         int index = 0;
         for (int r = 0; r < ROWS.length; r++) {
@@ -87,7 +121,7 @@ public class MLGlassKeyboard extends View {
             float x = pad;
             for (Object[] k : ROWS[r]) {
                 float kw = unitW * (Float) k[2];
-                rects[index++].set(x, pad + r * (rowH + gap), x + kw, pad + r * (rowH + gap) + rowH);
+                rects[index++].set(x, top + pad + r * (rowH + gap), x + kw, top + pad + r * (rowH + gap) + rowH);
                 x += kw + gap;
             }
         }
@@ -97,6 +131,17 @@ public class MLGlassKeyboard extends View {
     @Override
     protected void onDraw(Canvas canvas) {
         float r = 7 * density;
+        // Drag bar: ⤓ 贴底 · ═══ · ▾ 收起
+        fill.setColor(Color.argb(90, 0, 0, 0));
+        canvas.drawRect(barRect, fill);
+        fill.setColor(Color.argb(40, 255, 255, 255));
+        canvas.drawRoundRect(dockBtn, r, r, fill);
+        canvas.drawRoundRect(hideBtn, r, r, fill);
+        Paint.FontMetrics bfm = barText.getFontMetrics();
+        float by = barH / 2f - (bfm.ascent + bfm.descent) / 2f;
+        canvas.drawText("⤓ 贴底", dockBtn.centerX(), by, barText);
+        canvas.drawText("▾ 收起", hideBtn.centerX(), by, barText);
+        canvas.drawText("═══", getWidth() / 2f, by, barText);
         Paint.FontMetrics fm = text.getFontMetrics();
         for (int i = 0; i < count; i++) {
             fill.setColor(lit[i] ? Color.argb(140, 51, 158, 255) : Color.argb(26, 255, 255, 255));
@@ -155,6 +200,15 @@ public class MLGlassKeyboard extends View {
     }
 
     private void fingerDown(int id, float x, float y) {
+        if (y < barH) {
+            if (barPointer < 0) {
+                barPointer = id;
+                barTarget = dockBtn.contains(x, y) ? 1 : hideBtn.contains(x, y) ? 2 : 0;
+                grabX = x;
+                grabY = y;
+            }
+            return;
+        }
         int k = keyAt(x, y);
         if (k < 0) {
             return;
@@ -185,7 +239,24 @@ public class MLGlassKeyboard extends View {
         input.key(vk, true, latchedModifiers());
     }
 
-    private void fingerUp(int id) {
+    private void fingerUp(int id, boolean cancel) {
+        if (id == barPointer) {
+            barPointer = -1;
+            if (cancel) {
+                return;
+            }
+            if (barTarget == 1 && barListener != null) {
+                barListener.onDock();
+            }
+            else if (barTarget == 2) {
+                releaseAll();
+                onClose.run();
+            }
+            else if (barTarget == 0 && barListener != null) {
+                barListener.onMoveEnd();
+            }
+            return;
+        }
         int k = fingers.get(id, -1);
         if (k < 0) {
             return;
@@ -212,13 +283,22 @@ public class MLGlassKeyboard extends View {
                 fingerDown(e.getPointerId(i), e.getX(i), e.getY(i));
                 return true;
             }
+            case MotionEvent.ACTION_MOVE:
+                if (barPointer >= 0 && barTarget == 0 && barListener != null) {
+                    int i = e.findPointerIndex(barPointer);
+                    if (i >= 0) {
+                        // Pointer in the parent's coordinates minus where the bar was grabbed
+                        barListener.onMove(e.getX(i) + getX() - grabX, e.getY(i) + getY() - grabY);
+                    }
+                }
+                return true;
             case MotionEvent.ACTION_UP:
             case MotionEvent.ACTION_POINTER_UP:
-                fingerUp(e.getPointerId(e.getActionIndex()));
+                fingerUp(e.getPointerId(e.getActionIndex()), false);
                 return true;
             case MotionEvent.ACTION_CANCEL:
                 for (int i = 0; i < e.getPointerCount(); i++) {
-                    fingerUp(e.getPointerId(i));
+                    fingerUp(e.getPointerId(i), true);
                 }
                 return true;
             default:

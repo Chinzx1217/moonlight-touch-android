@@ -17,7 +17,7 @@
     <string name="ml_custom_title">自定义屏幕按键</string>
     <string name="ml_custom_summary">在任何操作方式下显示自己添加的键盘 / 鼠标 / 手柄按键（默认关闭）</string>
     <string name="ml_edit_custom_title">编辑自定义按键</string>
-    <string name="ml_edit_custom_summary">添加、拖动、删除按键。串流中也可从屏幕边缘的小把手滑出侧边栏进入</string>
+    <string name="ml_edit_custom_summary">添加、拖动、删除按键。串流中也可从屏幕边缘的白色小把手滑出侧边栏进入</string>
 
     <string-array name="ml_default_mode_names">
         <item>每次询问</item>
@@ -95,4 +95,11 @@
         <item>1</item>
         <item>2</item>
     </string-array>
+    <string name="ml_kb_handle_title">键盘把手</string>
+    <string name="ml_kb_handle_summary">屏幕边缘的橙色小把手：向内滑 = 打开 / 收起透明键盘（默认开启）</string>
+    <string name="ml_handle_len_title">把手长度</string>
+    <string name="ml_handle_thick_title">把手粗细</string>
+    <string name="ml_handle_alpha_title">把手不透明度</string>
+    <string name="ml_handle_look_summary">侧边栏把手和键盘把手一起调整，串流中也可在侧边栏「把手」页调整</string>
+    <string name="ml_suffix_dp">dp</string>
 </resources>

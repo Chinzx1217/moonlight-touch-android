@@ -52,7 +52,16 @@ public class MLKeyOverlay extends View {
         float sx, sy, lx, ly;
         long began;
         boolean moved, direct, dragging, armed, rightHeld, alive = true;
+        // Direct click: the left button goes down ~70 ms after the finger (or at once when it moves)
+        boolean pressed, paired;
+        Runnable press;
     }
+
+    private static final long DIRECT_PRESS_DELAY = 70;
+    private static final long TWO_FINGER_TAP_TIME = 500;
+    // Two fingers in direct-click mode: no left button; lifted together quickly = right click
+    private long pairStart;
+    private boolean pairMoved;
 
     private static final Object STICK = new Object();
     private static final Object STICK_DRAG = new Object();
@@ -329,17 +338,20 @@ public class MLKeyOverlay extends View {
             if (owner instanceof Cam) {
                 Cam cam = (Cam) owner;
                 cam.alive = false;
+                handler.removeCallbacks(cam.press);
                 if (cam.rightHeld) {
                     cam.rightHeld = false;
                     input.mouseButton(MLInput.MOUSE_RIGHT, false);
                 }
-                else if (cam.direct || cam.dragging) {
+                else if (cam.pressed || cam.dragging) {
+                    cam.pressed = false;
                     cam.dragging = false;
                     input.mouseButton(MLInput.MOUSE_LEFT, false);
                 }
             }
         }
         owners.clear();
+        pairStart = 0;
         releaseStick();
     }
 
@@ -409,14 +421,49 @@ public class MLKeyOverlay extends View {
         cam.sy = cam.ly = y;
         cam.began = time;
         cam.direct = direct;
-        owners.put(id, cam);
         if (cam.direct) {
-            input.mousePosition(x, y);
-            input.mouseButton(MLInput.MOUSE_LEFT, true);
+            // A second finger: let go of the first one's left button; both lifted soon = right click
+            Cam other = null;
+            for (int i = 0; i < owners.size(); i++) {
+                Object o = owners.valueAt(i);
+                if (o instanceof Cam && ((Cam) o).direct && ((Cam) o).alive) {
+                    other = (Cam) o;
+                }
+            }
+            owners.put(id, cam);
+            if (other != null) {
+                if (pairStart == 0) {
+                    pairStart = time;
+                    pairMoved = false;
+                }
+                for (Cam c : new Cam[] {other, cam}) {
+                    c.paired = true;
+                    handler.removeCallbacks(c.press);
+                    if (c.pressed) {
+                        c.pressed = false;
+                        input.mouseButton(MLInput.MOUSE_LEFT, false);
+                    }
+                }
+                return;
+            }
+            // Never a right click on a long press: hold + drag selects text
+            cam.press = () -> pressDirect(cam);
+            handler.postDelayed(cam.press, DIRECT_PRESS_DELAY);
+            return;
         }
+        owners.put(id, cam);
         // Long press, the way Windows treats a finger: keep still, then
         // lift = right click; keep still, then move = drag with the left button.
         handler.postDelayed(() -> startDrag(cam), DRAG_HOLD_TIME);
+    }
+
+    private void pressDirect(Cam cam) {
+        if (!cam.alive || cam.pressed || cam.paired) {
+            return;
+        }
+        cam.pressed = true;
+        input.mousePosition(cam.sx, cam.sy);
+        input.mouseButton(MLInput.MOUSE_LEFT, true);
     }
 
     private void startDrag(Cam cam) {
@@ -467,8 +514,20 @@ public class MLKeyOverlay extends View {
                 cam.dragging = true;
                 input.mouseButton(MLInput.MOUSE_LEFT, true);
             }
-            if (cam.direct) {
-                input.mousePosition(x, y);
+            if (cam.direct && cam.paired) {
+                if (cam.moved) {
+                    pairMoved = true;
+                }
+            }
+            else if (cam.direct) {
+                if (cam.moved && !cam.pressed) {
+                    // Moving before the delay: press at once where the finger started
+                    handler.removeCallbacks(cam.press);
+                    pressDirect(cam);
+                }
+                if (cam.pressed) {
+                    input.mousePosition(x, y);
+                }
             }
             else {
                 // Keep the fractions so slow drags are not lost to rounding.
@@ -509,11 +568,39 @@ public class MLKeyOverlay extends View {
         else if (owner instanceof Cam) {
             Cam cam = (Cam) owner;
             cam.alive = false;
+            if (cam.direct) {
+                handler.removeCallbacks(cam.press);
+                if (cam.paired) {
+                    boolean anyLeft = false;
+                    for (int i = 0; i < owners.size(); i++) {
+                        Object o = owners.valueAt(i);
+                        if (o instanceof Cam && ((Cam) o).direct && ((Cam) o).alive) {
+                            anyLeft = true;
+                        }
+                    }
+                    if (!anyLeft) {
+                        if (!cancelled && !pairMoved && time - pairStart <= TWO_FINGER_TAP_TIME) {
+                            click(MLInput.MOUSE_RIGHT); // two-finger tap
+                        }
+                        pairStart = 0;
+                    }
+                }
+                else if (cam.pressed) {
+                    cam.pressed = false;
+                    input.mouseButton(MLInput.MOUSE_LEFT, false);
+                }
+                else if (!cancelled) {
+                    // Lifted before the press: a click where the finger was
+                    input.mousePosition(cam.sx, cam.sy);
+                    click(MLInput.MOUSE_LEFT);
+                }
+                return;
+            }
             if (cam.rightHeld) {
                 cam.rightHeld = false;
                 input.mouseButton(MLInput.MOUSE_RIGHT, false);
             }
-            else if (cam.direct || cam.dragging) {
+            else if (cam.dragging) {
                 cam.dragging = false;
                 input.mouseButton(MLInput.MOUSE_LEFT, false);
             }

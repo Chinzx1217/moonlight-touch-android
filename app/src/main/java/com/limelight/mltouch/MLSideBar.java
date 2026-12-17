@@ -47,6 +47,10 @@ public class MLSideBar extends FrameLayout {
         void reconnect(int width, int height, int fps, int kbps);
         /** Handle length / thickness / opacity or the keyboard handle switch changed */
         void handlesChanged();
+        /** The control mode in use, MLSettings.MODE_* */
+        int touchMode();
+        /** Switch the control mode live, no reconnect */
+        void setTouchMode(int mode);
     }
 
     private static final int GREEN = Color.rgb(46, 184, 92);
@@ -342,6 +346,32 @@ public class MLSideBar extends FrameLayout {
         ilp.bottomMargin = dp(14);
         content.addView(info, ilp);
         updateStatus();
+
+        // 操作方式: switch mouse / touch at any time, no reconnect
+        TextView modeLabel = text("操作方式（随时切换，不用重连）", 13, Color.argb(170, 255, 255, 255), true);
+        LinearLayout.LayoutParams mlp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        mlp.bottomMargin = dp(6);
+        content.addView(modeLabel, mlp);
+        final int[] modes = {MLSettings.MODE_NATIVE, MLSettings.MODE_ABSOLUTE, MLSettings.MODE_TRACKPAD, MLSettings.MODE_KEYS_ACTION};
+        final String[] modeNames = {"多点触控", "鼠标·点击", "鼠标·触控板", "按键层"};
+        final List<MLUi.Tile> modeTiles = new ArrayList<>();
+        int current = host.touchMode();
+        for (int i = 0; i < modes.length; i++) {
+            final int m = modes[i];
+            final MLUi.Tile t = tile(modeNames[i], 13);
+            t.setChosen(m == current || (MLSettings.isKeyLayer(m) && MLSettings.isKeyLayer(current)));
+            t.setOnClickListener(v -> {
+                host.setTouchMode(m);
+                int now = host.touchMode();
+                for (int j = 0; j < modes.length; j++) {
+                    modeTiles.get(j).setChosen(modes[j] == now
+                            || (MLSettings.isKeyLayer(modes[j]) && MLSettings.isKeyLayer(now)));
+                }
+            });
+            modeTiles.add(t);
+        }
+        addGrid(modeTiles, 2, 40);
+        content.addView(MLUi.spacer(getContext(), 6));
 
         List<MLUi.Tile> tiles = new ArrayList<>();
 

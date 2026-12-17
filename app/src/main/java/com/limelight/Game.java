@@ -363,6 +363,9 @@ public class Game extends Activity implements SurfaceHolder.Callback,
         // ML Touch: the control mode picked for this stream decides the touch settings
         mlMode = com.limelight.mltouch.MLSettings.sessionMode(this, getIntent(),
                 getIntent().getStringExtra(EXTRA_PC_UUID), appId);
+        if (com.limelight.mltouch.MLSettings.isKeyLayer(mlMode)) {
+            mlLastKeyMode = mlMode;
+        }
         switch (mlMode) {
             case com.limelight.mltouch.MLSettings.MODE_TRACKPAD:
                 prefConfig.touchscreenTrackpad = true;
@@ -1217,6 +1220,57 @@ public class Game extends Activity implements SurfaceHolder.Callback,
         super.onPause();
     }
 
+    // ML Touch: two-finger tap = right click in the absolute mouse mode
+    private long mlTwoFingerAt;
+    private boolean mlTwoFingerMoved;
+    private final float[] mlTwoFingerStart = new float[4];
+
+    private void mlTrackTwoFingerTap(MotionEvent event) {
+        switch (event.getActionMasked()) {
+            case MotionEvent.ACTION_DOWN:
+                mlTwoFingerAt = 0;
+                break;
+            case MotionEvent.ACTION_POINTER_DOWN:
+                if (event.getPointerCount() == 2) {
+                    mlTwoFingerAt = event.getEventTime();
+                    mlTwoFingerMoved = false;
+                    for (int i = 0; i < 2; i++) {
+                        mlTwoFingerStart[i * 2] = event.getX(i);
+                        mlTwoFingerStart[i * 2 + 1] = event.getY(i);
+                    }
+                }
+                else {
+                    mlTwoFingerAt = 0; // three fingers or more: something else
+                }
+                break;
+            case MotionEvent.ACTION_MOVE:
+                if (mlTwoFingerAt != 0 && event.getPointerCount() >= 2) {
+                    float limit = 20 * getResources().getDisplayMetrics().density;
+                    for (int i = 0; i < 2; i++) {
+                        if (Math.hypot(event.getX(i) - mlTwoFingerStart[i * 2], event.getY(i) - mlTwoFingerStart[i * 2 + 1]) > limit) {
+                            mlTwoFingerMoved = true; // a two-finger scroll, not a tap
+                        }
+                    }
+                }
+                break;
+            case MotionEvent.ACTION_UP:
+                if (mlTwoFingerAt != 0 && !mlTwoFingerMoved && conn != null &&
+                        event.getEventTime() - mlTwoFingerAt <= 500) {
+                    conn.sendMouseButtonDown(MouseButtonPacket.BUTTON_RIGHT);
+                    final NvConnection c = conn;
+                    new android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(
+                            () -> c.sendMouseButtonUp(MouseButtonPacket.BUTTON_RIGHT), 60);
+                }
+                mlTwoFingerAt = 0;
+                break;
+            case MotionEvent.ACTION_CANCEL:
+                mlTwoFingerAt = 0;
+                break;
+            default:
+                break;
+        }
+    }
+
     // ML Touch: Back first closes our panels / keyboards; ending the stream needs a second press
     private long mlBackPressedAt;
 
@@ -1964,6 +2018,102 @@ public class Game extends Activity implements SurfaceHolder.Callback,
         mlNativeIdsInUse = 0;
     }
 
+    // ML Touch: the mode the side bar shows (跟随设置页 counts as what it does: trackpad or click)
+    private int mlEffectiveMode() {
+        if (mlMode != com.limelight.mltouch.MLSettings.MODE_FOLLOW) {
+            return mlMode;
+        }
+        return prefConfig.touchscreenTrackpad ? com.limelight.mltouch.MLSettings.MODE_TRACKPAD
+                : com.limelight.mltouch.MLSettings.MODE_ABSOLUTE;
+    }
+
+    /**
+     * ML Touch: switch the control mode during the stream (side bar), no reconnect.
+     * Everything the old mode holds on the PC is let go first.
+     */
+    private void mlSwitchMode(int newMode) {
+        if (conn == null || newMode == mlEffectiveMode()) {
+            return;
+        }
+        // 1) Let go of everything: native touches, mouse buttons, key layer, custom keys, on-screen pad
+        if (mlMode == com.limelight.mltouch.MLSettings.MODE_NATIVE) {
+            conn.sendTouchEvent(MoonBridge.LI_TOUCH_EVENT_CANCEL_ALL, 0, 0, 0, 0, 0, 0, MoonBridge.LI_ROT_UNKNOWN);
+        }
+        mlNativeSuppressed = false;
+        mlForgetNativeIds();
+        for (TouchContext tc : touchContextMap) {
+            if (tc != null) {
+                tc.cancelTouch();
+                tc.setPointerCount(0);
+            }
+        }
+        if (mlTouch != null) {
+            mlTouch.releaseAll();
+        }
+        conn.sendMouseButtonUp(MouseButtonPacket.BUTTON_LEFT);
+        conn.sendMouseButtonUp(MouseButtonPacket.BUTTON_RIGHT);
+        mlTwoFingerAt = 0;
+
+        // 2) The new mode, remembered for this app like the mode picker does
+        mlMode = newMode;
+        if (com.limelight.mltouch.MLSettings.isKeyLayer(newMode)) {
+            mlLastKeyMode = newMode;
+        }
+        String pcUuid = getIntent().getStringExtra(EXTRA_PC_UUID);
+        if (pcUuid != null) {
+            com.limelight.mltouch.MLSettings.rememberModeForApp(this, pcUuid, app.getAppId(), newMode);
+        }
+
+        // 3) Same rules as at stream start
+        boolean osc;
+        switch (newMode) {
+            case com.limelight.mltouch.MLSettings.MODE_TRACKPAD:
+                prefConfig.touchscreenTrackpad = true;
+                osc = true;
+                break;
+            case com.limelight.mltouch.MLSettings.MODE_ABSOLUTE:
+                prefConfig.touchscreenTrackpad = false;
+                osc = false;
+                break;
+            default:
+                osc = false;
+                break;
+        }
+        for (int i = 0; i < touchContextMap.length; i++) {
+            touchContextMap[i] = prefConfig.touchscreenTrackpad
+                    ? new RelativeTouchContext(conn, i, REFERENCE_HORIZ_RES, REFERENCE_VERT_RES, streamView, prefConfig)
+                    : new AbsoluteTouchContext(conn, i, streamView);
+        }
+        if (osc && virtualController == null) {
+            prefConfig.onscreenController = true;
+            virtualController = new VirtualController(controllerHandler, (FrameLayout) streamView.getParent(), this);
+            virtualController.refreshLayout();
+            virtualController.show();
+        }
+        else if (!osc && virtualController != null) {
+            controllerHandler.reportOscState(0, (short) 0, (short) 0, (short) 0, (short) 0, (byte) 0, (byte) 0);
+            virtualController.removeElements();
+            virtualController = null;
+            prefConfig.onscreenController = false;
+        }
+        setPreferredOrientationForCurrentDisplay();
+
+        // 4) The touch layers, and say what changed
+        if (mlTouch != null) {
+            mlTouch.setMode(newMode);
+            mlTouch.bringToFront();
+            if (newMode == com.limelight.mltouch.MLSettings.MODE_NATIVE) {
+                mlTouch.showNativeTouchStatus(
+                        (MoonBridge.getHostFeatureFlags() & MoonBridge.LI_FF_PEN_TOUCH_EVENTS) != 0);
+            }
+            else {
+                mlTouch.showModeStatus(newMode);
+            }
+        }
+    }
+
+    private int mlLastKeyMode = com.limelight.mltouch.MLSettings.MODE_KEYS_ACTION;
+
     // The smallest free id for a new finger, like a real touch screen. -1 when 16 are down.
     private int mlTakeNativeId(int androidId) {
         int existing = mlNativeIds.get(androidId, -1);
@@ -2126,6 +2276,20 @@ public class Game extends Activity implements SurfaceHolder.Callback,
         @Override
         public void reconnect(int width, int height, int fps, int kbps) {
             mlReconnect(width, height, fps, kbps);
+        }
+
+        @Override
+        public int touchMode() {
+            return mlEffectiveMode();
+        }
+
+        @Override
+        public void switchTouchMode(int mode) {
+            if (com.limelight.mltouch.MLSettings.isKeyLayer(mode)) {
+                // 按键层 keeps the layout (action / shooter) used last
+                mode = mlLastKeyMode;
+            }
+            mlSwitchMode(mode);
         }
 
         @Override
@@ -2409,6 +2573,12 @@ public class Game extends Activity implements SurfaceHolder.Callback,
                 if (mlNativeTouchActive()) {
                     mlSendNativeTouch(view, event);
                     return true;
+                }
+
+                // ML Touch: in the click-where-you-tap mouse mode a two-finger tap is the right click
+                // (long press is not: holding and dragging selects text)
+                if (!prefConfig.touchscreenTrackpad) {
+                    mlTrackTwoFingerTap(event);
                 }
 
                 int actionIndex = event.getActionIndex();

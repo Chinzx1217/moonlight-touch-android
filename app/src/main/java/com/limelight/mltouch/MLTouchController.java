@@ -32,7 +32,7 @@ public class MLTouchController implements MLSideBar.Host, MLCustomKeyView.Listen
     private final Activity activity;
     private final FrameLayout parent;
     private final View streamView;
-    private final int mode;
+    private int mode;
     private final MLInput input;
     private final Handler handler = new Handler(Looper.getMainLooper());
 
@@ -66,12 +66,7 @@ public class MLTouchController implements MLSideBar.Host, MLCustomKeyView.Listen
         this.mode = mode;
         this.input = input;
 
-        if (MLSettings.isKeyLayer(mode)) {
-            int layout = mode == MLSettings.MODE_KEYS_SHOOTER ? MLKeyOverlay.LAYOUT_SHOOTER : MLKeyOverlay.LAYOUT_ACTION;
-            keyOverlay = new MLKeyOverlay(activity, layout, input);
-            parent.addView(keyOverlay, new FrameLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
-        }
+        buildKeyOverlay();
 
         buildCustomKeys();
 
@@ -131,6 +126,65 @@ public class MLTouchController implements MLSideBar.Host, MLCustomKeyView.Listen
 
     public int getMode() {
         return mode;
+    }
+
+    private void buildKeyOverlay() {
+        if (MLSettings.isKeyLayer(mode)) {
+            int layout = mode == MLSettings.MODE_KEYS_SHOOTER ? MLKeyOverlay.LAYOUT_SHOOTER : MLKeyOverlay.LAYOUT_ACTION;
+            keyOverlay = new MLKeyOverlay(activity, layout, input);
+            if (hidden) {
+                keyOverlay.setVisibility(View.GONE);
+            }
+            parent.addView(keyOverlay, new FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        }
+    }
+
+    /** Live mode switch (side bar): the key layer comes or goes; the caller already let go of everything */
+    public void setMode(int newMode) {
+        if (keyOverlay != null) {
+            keyOverlay.releaseAll();
+            parent.removeView(keyOverlay);
+            keyOverlay = null;
+        }
+        mode = newMode;
+        buildKeyOverlay();
+        if (keyOverlay != null) {
+            // Under the custom keys and handles, like at stream start
+            parent.removeView(keyOverlay);
+            int index = parent.indexOfChild(customViews.isEmpty() ? handle : customViews.get(0));
+            parent.addView(keyOverlay, Math.max(0, index), new FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        }
+    }
+
+    public static String modeName(int mode) {
+        switch (mode) {
+            case MLSettings.MODE_NATIVE: return "多点触控";
+            case MLSettings.MODE_ABSOLUTE: return "鼠标·点击";
+            case MLSettings.MODE_TRACKPAD: return "鼠标·触控板";
+            case MLSettings.MODE_KEYS_ACTION: return "按键层（动作）";
+            case MLSettings.MODE_KEYS_SHOOTER: return "按键层（射击）";
+            default: return "跟随设置页";
+        }
+    }
+
+    /** A short note after a live switch (native touch has its own banner) */
+    public void showModeStatus(int newMode) {
+        String extra;
+        switch (newMode) {
+            case MLSettings.MODE_ABSOLUTE:
+                extra = "点一下 = 左键，按住拖动 = 选择文字，两指点 = 右键";
+                break;
+            case MLSettings.MODE_TRACKPAD:
+                extra = "单指移动鼠标，点一下 = 左键，两指点 = 右键";
+                break;
+            default:
+                extra = MLSettings.directTap(activity) ? "点空白处 = 左键，按住拖动 = 选择，两指点 = 右键"
+                        : "拖动空白处转视角，点一下 = 左键";
+                break;
+        }
+        Toast.makeText(activity, "操作方式：" + modeName(newMode) + "\n" + extra, Toast.LENGTH_SHORT).show();
     }
 
     // ---- Custom keys ----
@@ -276,6 +330,16 @@ public class MLTouchController implements MLSideBar.Host, MLCustomKeyView.Listen
     @Override
     public void perfChanged() {
         input.showPerf(MLSettings.perfMask(activity));
+    }
+
+    @Override
+    public int touchMode() {
+        return input.touchMode();
+    }
+
+    @Override
+    public void setTouchMode(int newMode) {
+        input.switchTouchMode(newMode);
     }
 
     @Override

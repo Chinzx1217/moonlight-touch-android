@@ -63,7 +63,8 @@ public class AbsoluteTouchContext implements TouchContext {
     private static final int DOUBLE_TAP_TIME_THRESHOLD = 250;
     private static final int DOUBLE_TAP_DISTANCE_THRESHOLD = 60;
 
-    private static final int TOUCH_DOWN_DEAD_ZONE_TIME_THRESHOLD = 100;
+    // ML Touch: the left button goes down ~70 ms after the finger (at once when it moves)
+    private static final int TOUCH_DOWN_DEAD_ZONE_TIME_THRESHOLD = 70;
     private static final int TOUCH_DOWN_DEAD_ZONE_DISTANCE_THRESHOLD = 20;
 
     public AbsoluteTouchContext(NvConnection conn, int actionIndex, View view)
@@ -94,9 +95,9 @@ public class AbsoluteTouchContext implements TouchContext {
         cancelled = confirmedTap = confirmedLongPress = false;
 
         if (actionIndex == 0) {
-            // Start the timers
+            // Start the timer. ML Touch: no long-press right click, so holding and
+            // dragging selects text; a two-finger tap is the right click (see Game).
             startTapDownTimer();
-            startLongPressTimer();
         }
 
         return true;

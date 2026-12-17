@@ -38,6 +38,8 @@ public class MLEditorActivity extends Activity {
         @Override public void endStream() {}
         @Override public void reconnect(int width, int height, int fps, int kbps) {}
         @Override public void showPerf(int mask) {}
+        @Override public int touchMode() { return MLSettings.MODE_ABSOLUTE; }
+        @Override public void switchTouchMode(int mode) {}
     };
 
     @Override

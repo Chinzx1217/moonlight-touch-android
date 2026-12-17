@@ -23,6 +23,10 @@ ML Touch adds touch controls for PC games that have no touch UI, when streaming 
   Latency, 键盘 (long-press = see-through keyboard), Win, sticky Alt+Tab, 快捷键 page, 画质 page
   (resolution / FPS / bitrate / gamepad type / 超低延迟模式, apply = reconnect), 自定义按键, 性能显示,
   陀螺仪瞄准, and 结束串流 (two taps). Back asks before ending the stream.
+- **随时切换操作方式 / Switch control mode live**: the side bar's 「操作方式」 row switches between 多点触控,
+  鼠标·点击, 鼠标·触控板 and 按键层 during the stream, without reconnecting.
+- **鼠标·点击 / Click mode**: a long press never becomes a right click — hold and drag to select text;
+  a two-finger tap is the right click (also in the key layer's click-where-you-tap setting).
 - **键盘 / Keyboards**: the system keyboard with our own editable key row above it, real IME text input
   (Chinese works, only committed text is sent, as text with the exact characters — no key repeat on a slow
   network), and a see-through multi-touch keyboard. The video moves up

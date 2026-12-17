@@ -40,7 +40,7 @@
 
     <string-array name="ml_tap_names">
         <item>触控板式（长按 0.5 秒松开 = 右键，长按后移动 = 拖动）</item>
-        <item>点哪里就点哪里（长按 = 按住右键）</item>
+        <item>点哪里就点哪里（按住拖动 = 选择文字，两指点 = 右键）</item>
     </string-array>
     <string-array name="ml_tap_values" translatable="false">
         <item>trackpad</item>

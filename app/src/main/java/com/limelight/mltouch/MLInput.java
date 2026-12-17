@@ -35,4 +35,10 @@ public interface MLInput {
 
     /** The 性能显示 box: which lines (MLSettings.perfMask), 0 = hidden */
     void showPerf(int mask);
+
+    /** The control mode in use (MLSettings.MODE_*, never MODE_FOLLOW) */
+    int touchMode();
+
+    /** Switches the control mode live, no reconnect (any key-layer mode = the key layer used last) */
+    void switchTouchMode(int mode);
 }

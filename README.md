@@ -24,12 +24,13 @@ ML Touch adds touch controls for PC games that have no touch UI, when streaming 
   (resolution / FPS / bitrate / gamepad type / 超低延迟模式, apply = reconnect), 自定义按键, 性能显示,
   陀螺仪瞄准, and 结束串流 (two taps). Back asks before ending the stream.
 - **键盘 / Keyboards**: the system keyboard with our own editable key row above it, real IME text input
-  (Chinese works, only committed text is sent), and a see-through multi-touch keyboard. The video moves up
+  (Chinese works, only committed text is sent, as text with the exact characters — no key repeat on a slow
+  network), and a see-through multi-touch keyboard. The video moves up
   into the black space when a keyboard covers it. Portrait streaming works.
 - **可移动透明键盘 / Movable see-through keyboard**: drag the bar on top (═══) to move it anywhere,
   「⤓ 贴底」 docks it at the bottom again, 「▾ 收起」 hides it. The position is remembered.
-  Its 「中/英」 key sends a lone Shift tap, which switches Chinese / English in Microsoft Pinyin or Google Pinyin
-  on the PC (type with the PC's IME; its candidate window shows in the stream). Latched Win + 空格 = Win+Space.
+  Its 「中/英」 key: tap = 中英切换 (a lone Shift tap, for Microsoft Pinyin / Google Pinyin on the PC; type with
+  the PC's IME, its candidate window shows in the stream); long press = 切换电脑输入法 (Win+空格).
   High-contrast look (dark keys, white text with shadow) so it stays readable on any picture.
 - **键盘把手 / Keyboard handle**: a second, orange edge handle — swipe inward to show or hide the see-through
   keyboard; hold to move it (on by default, switch 「键盘把手」).

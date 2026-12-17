@@ -216,7 +216,9 @@ public class MLGlassKeyboard extends View {
     public void releaseAll() {
         for (int i = 0; i < fingers.size(); i++) {
             int k = fingers.valueAt(i);
-            input.key(codes[k], false, (byte) 0);
+            if (codes[k] > 0) {
+                input.key(codes[k], false, (byte) 0); // 中/英 sends nothing until the finger lifts
+            }
             lit[k] = false;
         }
         fingers.clear();
@@ -240,18 +242,11 @@ public class MLGlassKeyboard extends View {
         }
         int vk = codes[k];
         if (vk == CODE_IME) {
-            // A lone Shift tap (no other key with it) = 中/英 in the PC's pinyin IME
-            final int index = k;
-            input.key(0xA0, true, KeyboardPacket.MODIFIER_SHIFT);
-            // Main-looper handler, not the view: the key-up must happen even if the keyboard closes
-            new android.os.Handler(android.os.Looper.getMainLooper())
-                    .postDelayed(() -> input.key(0xA0, false, (byte) 0), 40);
-            lit[index] = true;
+            // Decided when the finger lifts (tap or long press); lit while held
+            fingers.put(id, k);
+            imeDownAt = android.os.SystemClock.uptimeMillis();
+            lit[k] = true;
             invalidate();
-            postDelayed(() -> {
-                lit[index] = false;
-                invalidate();
-            }, 150);
             return;
         }
         if (vk == 0) {
@@ -279,6 +274,31 @@ public class MLGlassKeyboard extends View {
         input.key(vk, true, latchedModifiers());
     }
 
+    private long imeDownAt;
+    // Main-looper handler, not the view: key-ups must happen even if the keyboard closes
+    private final android.os.Handler keyHandler = new android.os.Handler(android.os.Looper.getMainLooper());
+
+    /**
+     * 中/英. Tap = a lone Shift tap: switches Chinese / English inside Microsoft Pinyin or Google Pinyin.
+     * Long press = Win+Space: switches the PC's input language (e.g. English keyboard -> 微软拼音),
+     * since Shift only works once the pinyin IME is the active language.
+     */
+    private void imeKey(boolean longPress) {
+        final byte win = KeyboardPacket.MODIFIER_META;
+        if (longPress) {
+            input.key(0x5B, true, win);
+            input.key(0x20, true, win);
+            keyHandler.postDelayed(() -> {
+                input.key(0x20, false, win);
+                input.key(0x5B, false, (byte) 0);
+            }, 40);
+        }
+        else {
+            input.key(0xA0, true, KeyboardPacket.MODIFIER_SHIFT);
+            keyHandler.postDelayed(() -> input.key(0xA0, false, (byte) 0), 40);
+        }
+    }
+
     private void fingerUp(int id, boolean cancel) {
         if (id == barPointer) {
             barPointer = -1;
@@ -302,9 +322,15 @@ public class MLGlassKeyboard extends View {
             return;
         }
         fingers.delete(id);
-        input.key(codes[k], false, latchedModifiers());
         lit[k] = false;
         invalidate();
+        if (codes[k] == CODE_IME) {
+            if (!cancel) {
+                imeKey(android.os.SystemClock.uptimeMillis() - imeDownAt >= 500);
+            }
+            return;
+        }
+        input.key(codes[k], false, latchedModifiers());
         // A latched modifier lasts for one key
         if (fingers.size() == 0 && !latched.isEmpty()) {
             unlatchAll();

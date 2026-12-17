@@ -89,16 +89,48 @@ public class StreamView extends SurfaceView {
     }
 
     // ML Touch: real text input for the soft keyboard, so Chinese (and any composing) IMEs work.
-    // Composing text stays on the phone; only committed text goes to the PC, once.
+    // Composing text stays on the phone; only committed text goes to the PC, once, as text
+    // (one packet: no separate key-up that a slow network could turn into auto-repeat).
+    // Backspace / Delete / Enter are short key taps. Everything goes through one thread, in order.
 
     public interface TextSink {
         void sendText(String text);
+        /** Windows virtual key code */
+        void sendKey(int vk, boolean down);
     }
+
+    private static final int VK_BACK = 0x08, VK_RETURN = 0x0D, VK_DELETE = 0x2E;
+
+    private static final java.util.concurrent.ExecutorService TYPING =
+            java.util.concurrent.Executors.newSingleThreadExecutor();
 
     private TextSink textSink;
 
     public void setTextSink(TextSink sink) {
         this.textSink = sink;
+    }
+
+    private void queueText(final String text) {
+        final TextSink sink = textSink;
+        if (sink == null || text.isEmpty()) {
+            return;
+        }
+        TYPING.execute(() -> sink.sendText(text));
+    }
+
+    private void queueKeyTap(final int vk) {
+        final TextSink sink = textSink;
+        if (sink == null) {
+            return;
+        }
+        TYPING.execute(() -> {
+            sink.sendKey(vk, true);
+            try {
+                Thread.sleep(30);
+            } catch (InterruptedException ignored) {
+            }
+            sink.sendKey(vk, false);
+        });
     }
 
     @Override
@@ -123,30 +155,21 @@ public class StreamView extends SurfaceView {
             super(StreamView.this, true);
         }
 
+        /** Committed text: exact characters as one text event; a line break is an Enter tap */
         private void send(CharSequence cs) {
             if (cs == null || cs.length() == 0) {
                 return;
             }
             String s = cs.toString();
-            // Plain ASCII goes as real key presses (works in games); anything else as text
-            boolean ascii = true;
+            int from = 0;
             for (int i = 0; i < s.length(); i++) {
-                char ch = s.charAt(i);
-                if (ch > 0x7E || (ch < 0x20 && ch != '\n')) {
-                    ascii = false;
-                    break;
+                if (s.charAt(i) == '\n') {
+                    queueText(s.substring(from, i));
+                    queueKeyTap(VK_RETURN);
+                    from = i + 1;
                 }
             }
-            if (ascii) {
-                KeyEvent[] events = KeyCharacterMap.load(KeyCharacterMap.VIRTUAL_KEYBOARD).getEvents(s.toCharArray());
-                if (events != null) {
-                    for (KeyEvent e : events) {
-                        super.sendKeyEvent(e);
-                    }
-                    return;
-                }
-            }
-            textSink.sendText(s);
+            queueText(s.substring(from));
         }
 
         @Override
@@ -172,21 +195,55 @@ public class StreamView extends SurfaceView {
                 return super.deleteSurroundingText(beforeLength, afterLength);
             }
             for (int i = 0; i < beforeLength; i++) {
-                super.sendKeyEvent(new KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_DEL));
-                super.sendKeyEvent(new KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_DEL));
+                queueKeyTap(VK_BACK);
             }
             for (int i = 0; i < afterLength; i++) {
-                super.sendKeyEvent(new KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_FORWARD_DEL));
-                super.sendKeyEvent(new KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_FORWARD_DEL));
+                queueKeyTap(VK_DELETE);
             }
             return true;
         }
 
         @Override
         public boolean performEditorAction(int actionCode) {
-            super.sendKeyEvent(new KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_ENTER));
-            super.sendKeyEvent(new KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_ENTER));
+            queueKeyTap(VK_RETURN);
             return true;
+        }
+
+        @Override
+        public boolean sendKeyEvent(KeyEvent event) {
+            // Keys the soft keyboard sends itself: Backspace / Delete / Enter become taps,
+            // typed characters become text, so nothing depends on a separate key-up arriving
+            int code = event.getKeyCode();
+            boolean down = event.getAction() == KeyEvent.ACTION_DOWN;
+            switch (code) {
+                case KeyEvent.KEYCODE_DEL:
+                    if (down) {
+                        queueKeyTap(VK_BACK);
+                    }
+                    return true;
+                case KeyEvent.KEYCODE_FORWARD_DEL:
+                    if (down) {
+                        queueKeyTap(VK_DELETE);
+                    }
+                    return true;
+                case KeyEvent.KEYCODE_ENTER:
+                case KeyEvent.KEYCODE_NUMPAD_ENTER:
+                    if (down) {
+                        queueKeyTap(VK_RETURN);
+                    }
+                    return true;
+                default:
+                    break;
+            }
+            int ch = event.getUnicodeChar();
+            if (ch > 0 && (ch & KeyCharacterMap.COMBINING_ACCENT) == 0) {
+                if (down) {
+                    queueText(new String(Character.toChars(ch)));
+                }
+                return true;
+            }
+            // Arrows and other non-text keys: the normal key path
+            return super.sendKeyEvent(event);
         }
     }
 }

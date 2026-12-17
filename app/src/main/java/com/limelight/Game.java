@@ -581,9 +581,22 @@ public class Game extends Activity implements SurfaceHolder.Callback,
         // ML Touch: key layer, custom keys and the right-edge panel, above everything else
         mlTouch = new com.limelight.mltouch.MLTouchController(this,
                 (FrameLayout)streamView.getParent(), streamView, mlMode, mlInput);
-        streamView.setTextSink(text -> {
-            if (conn != null) {
-                conn.sendUtf8Text(text);
+        streamView.setTextSink(new com.limelight.ui.StreamView.TextSink() {
+            @Override
+            public void sendText(String text) {
+                NvConnection c = conn;
+                if (c != null) {
+                    c.sendUtf8Text(text);
+                }
+            }
+
+            @Override
+            public void sendKey(int vk, boolean down) {
+                NvConnection c = conn;
+                if (c != null) {
+                    c.sendKeyboardInput((short) (0x8000 | vk), down ? KeyboardPacket.KEY_DOWN : KeyboardPacket.KEY_UP,
+                            (byte) 0, (byte) 0);
+                }
             }
         });
         mlInput.showPerf(com.limelight.binding.video.MediaCodecDecoderRenderer.mlPerfItems);

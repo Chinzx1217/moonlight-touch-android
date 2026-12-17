@@ -16,10 +16,12 @@ import java.util.Set;
 /**
  * ML Touch: our own row of keys right above the system soft keyboard.
  * 收起 + the keys the owner picked (default Win Esc Tab Shift Ctrl Alt Del ↑↓←→) + ✎ 编辑.
- * Shift / Ctrl / Alt / Win stay down until tapped again; the other keys are a tap.
+ * Shift / Ctrl / Alt / Win latch only on the phone (lit, nothing sent); the next key — a row key or
+ * one character typed on the soft keyboard — goes to the PC as one shortcut with them, then the
+ * latches clear. Nothing stays held on the PC.
  */
 @SuppressLint("ViewConstructor")
-public class MLKeyRow extends HorizontalScrollView {
+public class MLKeyRow extends HorizontalScrollView implements com.limelight.ui.StreamView.ModifierSource {
     public interface Host {
         void hideKeyboard();
         void editRow();
@@ -50,12 +52,25 @@ public class MLKeyRow extends HorizontalScrollView {
         return MLUi.dp(c, 46);
     }
 
-    private byte mods() {
-        byte m = 0;
-        for (int vk : held) {
-            m |= MLKeys.modifierFor(vk);
+    /** Latched modifiers in the order they were tapped */
+    private final List<Integer> order = new ArrayList<>();
+
+    private void clearLatches() {
+        held.clear();
+        order.clear();
+        for (MLUi.Tile t : modifierTiles) {
+            t.setChosen(false);
         }
-        return m;
+    }
+
+    @Override
+    public int[] takeLatchedModifiers() {
+        int[] out = new int[order.size()];
+        for (int i = 0; i < out.length; i++) {
+            out[i] = order.get(i);
+        }
+        clearLatches();
+        return out;
     }
 
     private MLUi.Tile add(String text, int widthDp) {
@@ -84,22 +99,24 @@ public class MLKeyRow extends HorizontalScrollView {
                 t.setTag(code);
                 modifierTiles.add(t);
                 t.setOnClickListener(v -> {
+                    // Only lit here; sent together with the next key
                     if (held.remove(code)) {
-                        input.key(code, false, mods());
+                        order.remove(Integer.valueOf(code));
                         t.setChosen(false);
                     }
                     else {
                         held.add(code);
-                        input.key(code, true, mods());
+                        order.add(code);
                         t.setChosen(true);
                     }
                 });
             }
             else {
                 t.setOnClickListener(v -> {
-                    byte m = mods();
-                    input.key(code, true, m);
-                    input.key(code, false, m);
+                    int[] mods = takeLatchedModifiers();
+                    int[] keys = java.util.Arrays.copyOf(mods, mods.length + 1);
+                    keys[mods.length] = code;
+                    MLKeys.combo(input, keys);
                 });
             }
         }
@@ -107,14 +124,8 @@ public class MLKeyRow extends HorizontalScrollView {
         edit.setOnClickListener(v -> host.editRow());
     }
 
-    /** Lets go of the held modifiers */
+    /** Clears the latches (nothing is held on the PC by the row) */
     public void releaseAll() {
-        for (int vk : new ArrayList<>(held)) {
-            held.remove(vk);
-            input.key(vk, false, mods());
-        }
-        for (MLUi.Tile t : modifierTiles) {
-            t.setChosen(false);
-        }
+        clearLatches();
     }
 }

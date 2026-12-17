@@ -104,10 +104,87 @@ public class StreamView extends SurfaceView {
     private static final java.util.concurrent.ExecutorService TYPING =
             java.util.concurrent.Executors.newSingleThreadExecutor();
 
+    /** Modifiers latched on our key row: the next typed key becomes a shortcut with them */
+    public interface ModifierSource {
+        /** The latched modifier VKs in order, clearing the latches (empty when none) */
+        int[] takeLatchedModifiers();
+    }
+
     private TextSink textSink;
+    private ModifierSource modifierSource;
 
     public void setTextSink(TextSink sink) {
         this.textSink = sink;
+    }
+
+    public void setModifierSource(ModifierSource source) {
+        this.modifierSource = source;
+    }
+
+    private int[] takeModifiers() {
+        return modifierSource != null ? modifierSource.takeLatchedModifiers() : new int[0];
+    }
+
+    /** Windows key for one typed character, for shortcuts like Ctrl+C; 0 if there is none */
+    private static int vkForChar(char ch) {
+        if (ch >= 'a' && ch <= 'z') {
+            return ch - 'a' + 0x41;
+        }
+        if (ch >= 'A' && ch <= 'Z') {
+            return ch - 'A' + 0x41;
+        }
+        if (ch >= '0' && ch <= '9') {
+            return ch;
+        }
+        switch (ch) {
+            case ' ': return 0x20;
+            case '-': return 0xBD;
+            case '=': return 0xBB;
+            case '[': return 0xDB;
+            case ']': return 0xDD;
+            case '\\': return 0xDC;
+            case ';': return 0xBA;
+            case '\'': return 0xDE;
+            case ',': return 0xBC;
+            case '.': return 0xBE;
+            case '/': return 0xBF;
+            case '`': return 0xC0;
+            default: return 0;
+        }
+    }
+
+    /** Modifiers down in order, the key tapped, modifiers up in reverse: one shortcut */
+    private void queueCombo(final int[] mods, final int vk) {
+        final TextSink sink = textSink;
+        if (sink == null) {
+            return;
+        }
+        TYPING.execute(() -> {
+            for (int m : mods) {
+                sink.sendKey(m, true);
+            }
+            sink.sendKey(vk, true);
+            try {
+                Thread.sleep(30);
+            } catch (InterruptedException ignored) {
+            }
+            sink.sendKey(vk, false);
+            for (int i = mods.length - 1; i >= 0; i--) {
+                sink.sendKey(mods[i], false);
+            }
+        });
+    }
+
+    /** One typed character: a shortcut when row modifiers are latched, else text */
+    private void typeChar(String text) {
+        int[] mods = takeModifiers();
+        int vk = text.length() == 1 ? vkForChar(text.charAt(0)) : 0;
+        if (mods.length > 0 && vk != 0) {
+            queueCombo(mods, vk);
+        }
+        else {
+            queueText(text);
+        }
     }
 
     private void queueText(final String text) {
@@ -119,18 +196,8 @@ public class StreamView extends SurfaceView {
     }
 
     private void queueKeyTap(final int vk) {
-        final TextSink sink = textSink;
-        if (sink == null) {
-            return;
-        }
-        TYPING.execute(() -> {
-            sink.sendKey(vk, true);
-            try {
-                Thread.sleep(30);
-            } catch (InterruptedException ignored) {
-            }
-            sink.sendKey(vk, false);
-        });
+        // Latched row modifiers apply here too (Ctrl+Backspace, Shift+Enter ...)
+        queueCombo(takeModifiers(), vk);
     }
 
     @Override
@@ -161,6 +228,10 @@ public class StreamView extends SurfaceView {
                 return;
             }
             String s = cs.toString();
+            if (s.length() == 1 && s.charAt(0) != '\n') {
+                typeChar(s);
+                return;
+            }
             int from = 0;
             for (int i = 0; i < s.length(); i++) {
                 if (s.charAt(i) == '\n') {
@@ -238,7 +309,7 @@ public class StreamView extends SurfaceView {
             int ch = event.getUnicodeChar();
             if (ch > 0 && (ch & KeyCharacterMap.COMBINING_ACCENT) == 0) {
                 if (down) {
-                    queueText(new String(Character.toChars(ch)));
+                    typeChar(new String(Character.toChars(ch)));
                 }
                 return true;
             }

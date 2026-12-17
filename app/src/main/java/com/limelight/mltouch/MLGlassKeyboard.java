@@ -187,12 +187,26 @@ public class MLGlassKeyboard extends View {
         return -1;
     }
 
-    private byte latchedModifiers() {
+    // Shift / Ctrl / Alt / Win: latched = lit on the phone only; sent = really down on the PC.
+    // They go down on the PC just before the next real key, and up when no finger is on a key.
+    private final java.util.List<Integer> latchOrder = new java.util.ArrayList<>();
+    private final java.util.List<Integer> sentMods = new java.util.ArrayList<>();
+
+    private byte sentModifiers() {
         byte m = 0;
-        for (int vk : latched) {
+        for (int vk : sentMods) {
             m |= MLKeys.modifierFor(vk);
         }
         return m;
+    }
+
+    private void sendLatchedModifiers() {
+        for (int vk : latchOrder) {
+            if (!sentMods.contains(vk)) {
+                sentMods.add(vk);
+                input.key(vk, true, sentModifiers());
+            }
+        }
     }
 
     private void setLit(int vk, boolean on) {
@@ -204,11 +218,16 @@ public class MLGlassKeyboard extends View {
         invalidate();
     }
 
+    /** Lets go of the modifiers that were sent (reverse order) and clears every latch */
     private void unlatchAll() {
-        for (int vk : latched) {
-            input.key(vk, false, (byte) 0);
+        for (int i = sentMods.size() - 1; i >= 0; i--) {
+            int vk = sentMods.remove(i);
+            input.key(vk, false, sentModifiers());
+        }
+        for (int vk : latchOrder) {
             setLit(vk, false);
         }
+        latchOrder.clear();
         latched.clear();
     }
 
@@ -255,15 +274,18 @@ public class MLGlassKeyboard extends View {
             return;
         }
         if (MLKeys.isModifier(vk)) {
-            // Latch on, or off again with a second tap
-            if (latched.contains(vk)) {
-                latched.remove(vk);
-                input.key(vk, false, latchedModifiers());
+            // Latch on the phone only, or off again with a second tap (nothing is sent either way).
+            // One already down on the PC (a key is held with it) stays until the fingers lift.
+            if (sentMods.contains(vk)) {
+                return;
+            }
+            if (latched.remove(vk)) {
+                latchOrder.remove(Integer.valueOf(vk));
                 setLit(vk, false);
             }
             else {
                 latched.add(vk);
-                input.key(vk, true, latchedModifiers());
+                latchOrder.add(vk);
                 setLit(vk, true);
             }
             return;
@@ -271,7 +293,8 @@ public class MLGlassKeyboard extends View {
         fingers.put(id, k);
         lit[k] = true;
         invalidate();
-        input.key(vk, true, latchedModifiers());
+        sendLatchedModifiers();
+        input.key(vk, true, sentModifiers());
     }
 
     private long imeDownAt;
@@ -328,9 +351,12 @@ public class MLGlassKeyboard extends View {
             if (!cancel) {
                 imeKey(android.os.SystemClock.uptimeMillis() - imeDownAt >= 500);
             }
+            if (fingers.size() == 0 && !sentMods.isEmpty()) {
+                unlatchAll();
+            }
             return;
         }
-        input.key(codes[k], false, latchedModifiers());
+        input.key(codes[k], false, sentModifiers());
         // A latched modifier lasts for one key
         if (fingers.size() == 0 && !latched.isEmpty()) {
             unlatchAll();

@@ -1196,6 +1196,10 @@ public class Game extends Activity implements SurfaceHolder.Callback,
 
     @Override
     protected void onPause() {
+        // ML Touch: going to the background / PiP / stopping never leaves a key held on the PC
+        if (mlTouch != null) {
+            mlTouch.releaseAll();
+        }
         if (isFinishing()) {
             // Stop any further input device notifications before we lose focus (and pointer capture)
             if (controllerHandler != null) {
@@ -2622,6 +2626,10 @@ public class Game extends Activity implements SurfaceHolder.Callback,
 
     private void stopConnection() {
         if (connecting || connected) {
+            // ML Touch: let go of every key we hold on the PC while the connection still works
+            if (mlTouch != null && android.os.Looper.myLooper() == android.os.Looper.getMainLooper()) {
+                mlTouch.releaseAll();
+            }
             connecting = connected = false;
             updatePipAutoEnter();
 

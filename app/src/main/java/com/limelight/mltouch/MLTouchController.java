@@ -94,6 +94,10 @@ public class MLTouchController implements MLSideBar.Host, MLCustomKeyView.Listen
 
         keyRow = new MLKeyRow(activity, input, this);
         keyRow.setVisibility(View.GONE);
+        if (streamView instanceof com.limelight.ui.StreamView) {
+            // A character typed on the soft keyboard while a row modifier is lit = that shortcut
+            ((com.limelight.ui.StreamView) streamView).setModifierSource(keyRow);
+        }
         parent.addView(keyRow, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, MLKeyRow.heightPx(activity), Gravity.BOTTOM));
 
@@ -352,7 +356,7 @@ public class MLTouchController implements MLSideBar.Host, MLCustomKeyView.Listen
         handler.removeCallbacks(imeCheck);
         InputMethodManager imm = (InputMethodManager) activity.getSystemService(Context.INPUT_METHOD_SERVICE);
         imm.hideSoftInputFromWindow(streamView.getWindowToken(), 0);
-        keyRow.releaseAll();
+        releaseAll(); // a keyboard closing never leaves anything held on the PC
         keyRow.setVisibility(View.GONE);
         imeHeight = 0;
         updateLift();
@@ -378,7 +382,7 @@ public class MLTouchController implements MLSideBar.Host, MLCustomKeyView.Listen
         }
         else {
             if (keyRow.getVisibility() == View.VISIBLE) {
-                keyRow.releaseAll();
+                releaseAll(); // the soft keyboard closed (any way)
                 keyRow.setVisibility(View.GONE);
             }
             imeWanted = false;
@@ -514,6 +518,7 @@ public class MLTouchController implements MLSideBar.Host, MLCustomKeyView.Listen
         glass.releaseAll();
         parent.removeView(glass);
         glass = null;
+        releaseAll(); // keyboard hidden (收起, handle, back): nothing stays held
         updateLift();
     }
 

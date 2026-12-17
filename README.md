@@ -32,6 +32,9 @@ ML Touch adds touch controls for PC games that have no touch UI, when streaming 
   Its 「中/英」 key: tap = 中英切换 (a lone Shift tap, for Microsoft Pinyin / Google Pinyin on the PC; type with
   the PC's IME, its candidate window shows in the stream); long press = 切换电脑输入法 (Win+空格).
   High-contrast look (dark keys, white text with shadow) so it stays readable on any picture.
+- **修饰键 / Modifiers**: Shift / Ctrl / Alt / Win on the see-through keyboard and the key row only light up on the
+  phone; they reach the PC together with the next key and are let go right after (normal keys can still be
+  held for games). Closing a keyboard, going to the background or ending the stream releases every key.
 - **键盘把手 / Keyboard handle**: a second, orange edge handle — swipe inward to show or hide the see-through
   keyboard; hold to move it (on by default, switch 「键盘把手」).
 - **把手外观 / Handle look**: length, thickness and opacity of both handles, on the side bar's 「⚙ 把手」 page

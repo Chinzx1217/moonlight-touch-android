@@ -40,6 +40,9 @@ public class MLEditorActivity extends Activity {
         @Override public void showPerf(int mask) {}
         @Override public int touchMode() { return MLSettings.MODE_ABSOLUTE; }
         @Override public void switchTouchMode(int mode) {}
+        @Override public void statusLineShown(boolean on) {}
+        @Override public void fetchPcStatus(MLPcStatus.Callback callback) {}
+        @Override public int[] pcSize() { return new int[] {1920, 1080}; }
     };
 
     @Override

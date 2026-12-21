@@ -238,10 +238,12 @@ public class Game extends Activity implements SurfaceHolder.Callback,
                 prefConfig.height = size[1];
                 break;
             }
-            case 2:
-                prefConfig.width = 1920;
-                prefConfig.height = 1080;
+            case 2: {
+                int[] size = com.limelight.mltouch.MLSettings.pcSize(this, getIntent().getStringExtra(EXTRA_PC_UUID));
+                prefConfig.width = size[0];
+                prefConfig.height = size[1];
                 break;
+            }
             default:
                 break;
         }
@@ -258,6 +260,10 @@ public class Game extends Activity implements SurfaceHolder.Callback,
             com.limelight.binding.audio.AndroidAudioRenderer.mlMaxPendingAudioMs = 40;
         }
         com.limelight.binding.video.MediaCodecDecoderRenderer.mlPerfItems = com.limelight.mltouch.MLSettings.perfMask(this);
+        // 声音播放在: this choice decides, not the original "play audio on PC" switch
+        int mlAudioOut = com.limelight.mltouch.MLSettings.audioOut(this);
+        prefConfig.playHostAudio = mlAudioOut != com.limelight.mltouch.MLSettings.AUDIO_CLIENT;
+        com.limelight.binding.audio.AndroidAudioRenderer.mlSilent = mlAudioOut == com.limelight.mltouch.MLSettings.AUDIO_PC;
 
         // Enter landscape unless we're on a square screen
         setPreferredOrientationForCurrentDisplay();
@@ -368,6 +374,10 @@ public class Game extends Activity implements SurfaceHolder.Callback,
         }
         switch (mlMode) {
             case com.limelight.mltouch.MLSettings.MODE_TRACKPAD:
+                prefConfig.touchscreenTrackpad = true;
+                prefConfig.onscreenController = false;
+                break;
+            case com.limelight.mltouch.MLSettings.MODE_TRACKPAD_PAD:
                 prefConfig.touchscreenTrackpad = true;
                 prefConfig.onscreenController = true;
                 break;
@@ -488,7 +498,7 @@ public class Game extends Activity implements SurfaceHolder.Callback,
             }
         }
 
-        int gamepadMask = ControllerHandler.getAttachedControllerMask(this);
+        int gamepadMask = ControllerHandler.getAttachedControllerMask(this, prefConfig.onscreenController);
         if (!prefConfig.multiController) {
             // Always set gamepad 1 present for when multi-controller is
             // disabled for games that don't properly support detection
@@ -499,7 +509,7 @@ public class Game extends Activity implements SurfaceHolder.Callback,
             // If we're using OSC, always set at least gamepad 1.
             gamepadMask |= 1;
         }
-        if (com.limelight.mltouch.MLSettings.customKeysEnabled(this) || NvConnection.mlPadMotion) {
+        if (com.limelight.mltouch.MLSettings.customPadKeys(this) || NvConnection.mlPadMotion) {
             // ML Touch: custom on-screen gamepad keys use gamepad 1
             gamepadMask |= 1;
         }
@@ -2023,8 +2033,11 @@ public class Game extends Activity implements SurfaceHolder.Callback,
         if (mlMode != com.limelight.mltouch.MLSettings.MODE_FOLLOW) {
             return mlMode;
         }
-        return prefConfig.touchscreenTrackpad ? com.limelight.mltouch.MLSettings.MODE_TRACKPAD
-                : com.limelight.mltouch.MLSettings.MODE_ABSOLUTE;
+        if (!prefConfig.touchscreenTrackpad) {
+            return com.limelight.mltouch.MLSettings.MODE_ABSOLUTE;
+        }
+        return virtualController != null ? com.limelight.mltouch.MLSettings.MODE_TRACKPAD_PAD
+                : com.limelight.mltouch.MLSettings.MODE_TRACKPAD;
     }
 
     /**
@@ -2069,6 +2082,10 @@ public class Game extends Activity implements SurfaceHolder.Callback,
         switch (newMode) {
             case com.limelight.mltouch.MLSettings.MODE_TRACKPAD:
                 prefConfig.touchscreenTrackpad = true;
+                osc = false;
+                break;
+            case com.limelight.mltouch.MLSettings.MODE_TRACKPAD_PAD:
+                prefConfig.touchscreenTrackpad = true;
                 osc = true;
                 break;
             case com.limelight.mltouch.MLSettings.MODE_ABSOLUTE:
@@ -2095,6 +2112,7 @@ public class Game extends Activity implements SurfaceHolder.Callback,
             virtualController.removeElements();
             virtualController = null;
             prefConfig.onscreenController = false;
+            controllerHandler.mlOscGone();
         }
         setPreferredOrientationForCurrentDisplay();
 
@@ -2293,6 +2311,25 @@ public class Game extends Activity implements SurfaceHolder.Callback,
         }
 
         @Override
+        public void statusLineShown(boolean on) {
+            android.view.ViewGroup.MarginLayoutParams lp =
+                    (android.view.ViewGroup.MarginLayoutParams) performanceOverlayView.getLayoutParams();
+            int top = 10 + (on ? com.limelight.mltouch.MLStatusLine.HEIGHT_DP + 4 : 0);
+            lp.topMargin = (int) (top * getResources().getDisplayMetrics().density + 0.5f);
+            performanceOverlayView.setLayoutParams(lp);
+        }
+
+        @Override
+        public void fetchPcStatus(final com.limelight.mltouch.MLPcStatus.Callback callback) {
+            mlFetchPcStatus(callback);
+        }
+
+        @Override
+        public int[] pcSize() {
+            return com.limelight.mltouch.MLSettings.pcSize(Game.this, getIntent().getStringExtra(EXTRA_PC_UUID));
+        }
+
+        @Override
         public void showPerf(int mask) {
             com.limelight.binding.video.MediaCodecDecoderRenderer.mlPerfItems = mask;
             if (mask != 0) {
@@ -2315,11 +2352,43 @@ public class Game extends Activity implements SurfaceHolder.Callback,
         }
     };
 
+    // ML Touch: the PC helper puts its state after the end of the running app's box art. Always
+    // fetched fresh over the paired connection, never taken from or written to the box art cache.
+    private void mlFetchPcStatus(final com.limelight.mltouch.MLPcStatus.Callback callback) {
+        final Intent intent = getIntent();
+        final String pcUuid = intent.getStringExtra(EXTRA_PC_UUID);
+        final Context context = getApplicationContext();
+        new Thread(() -> {
+            com.limelight.mltouch.MLPcStatus status = null;
+            try {
+                byte[] der = intent.getByteArrayExtra(EXTRA_SERVER_CERT);
+                X509Certificate cert = der == null ? null : (X509Certificate) CertificateFactory.getInstance("X.509")
+                        .generateCertificate(new ByteArrayInputStream(der));
+                com.limelight.nvstream.http.NvHTTP http = new com.limelight.nvstream.http.NvHTTP(
+                        new ComputerDetails.AddressTuple(intent.getStringExtra(EXTRA_HOST),
+                                intent.getIntExtra(EXTRA_PORT, com.limelight.nvstream.http.NvHTTP.DEFAULT_HTTP_PORT)),
+                        intent.getIntExtra(EXTRA_HTTPS_PORT, 0), intent.getStringExtra(EXTRA_UNIQUEID),
+                        cert, PlatformBinding.getCryptoProvider(context));
+                status = com.limelight.mltouch.MLPcStatus.read(http.getBoxArt(app));
+                if (status.width > 0) {
+                    com.limelight.mltouch.MLSettings.setPcSize(context, pcUuid, status.width, status.height);
+                }
+            } catch (Exception e) {
+                LimeLog.info("ML Touch: no PC status: " + e.getClass().getSimpleName());
+            }
+            final com.limelight.mltouch.MLPcStatus result = status;
+            runOnUiThread(() -> callback.onStatus(result));
+        }, "ML PC status").start();
+    }
+
     // ML Touch: 应用并重新连接 — save the picture settings, end this stream, start it again
     private void mlReconnect(int width, int height, int fps, int kbps) {
         android.content.SharedPreferences.Editor ed =
                 android.preference.PreferenceManager.getDefaultSharedPreferences(this).edit();
-        ed.putString("list_resolution", width + "x" + height);
+        if (com.limelight.mltouch.MLSettings.resFollow(this) == 0) {
+            // Following a screen leaves the 自定义 resolution as it was
+            ed.putString("list_resolution", width + "x" + height);
+        }
         ed.putString("list_fps", String.valueOf(fps));
         ed.putInt("seekbar_bitrate_kbps", kbps);
         ed.commit();
@@ -2330,6 +2399,8 @@ public class Game extends Activity implements SurfaceHolder.Callback,
 
         final Intent again = new Intent(getIntent());
         again.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        // Keep the control mode in use now, not the one picked when this stream was started
+        again.putExtra(com.limelight.mltouch.MLSettings.EXTRA_MODE, mlMode);
         final Context app = getApplicationContext();
         displayedFailureDialog = true; // a planned stop, not an error
         stopConnection();
@@ -3019,6 +3090,7 @@ public class Game extends Activity implements SurfaceHolder.Callback,
                 if (mlTouch != null) {
                     mlTouch.showNativeTouchStatus(
                             (MoonBridge.getHostFeatureFlags() & MoonBridge.LI_FF_PEN_TOUCH_EVENTS) != 0);
+                    mlTouch.onStreamConnected();
                 }
                 // ML Touch: 手柄体感 — announce the on-screen PlayStation pad with motion sensors
                 // right away, so the PC can ask for gyro / accelerometer data

@@ -22,6 +22,7 @@ public final class MLModePicker {
             MLSettings.MODE_KEYS_SHOOTER,
             MLSettings.MODE_NATIVE,
             MLSettings.MODE_TRACKPAD,
+            MLSettings.MODE_TRACKPAD_PAD,
             MLSettings.MODE_ABSOLUTE,
             MLSettings.MODE_FOLLOW,
     };
@@ -31,7 +32,8 @@ public final class MLModePicker {
             case MLSettings.MODE_KEYS_ACTION: return "按键层：动作游戏（原神键位，摇杆 + 技能键）";
             case MLSettings.MODE_KEYS_SHOOTER: return "按键层：射击游戏（摇杆 + 开火/瞄准）";
             case MLSettings.MODE_NATIVE: return "多点触控直传（游戏自己支持触屏时用）";
-            case MLSettings.MODE_TRACKPAD: return "触控板鼠标 + 屏幕手柄";
+            case MLSettings.MODE_TRACKPAD: return "触控板（鼠标，没有屏幕手柄）";
+            case MLSettings.MODE_TRACKPAD_PAD: return "触控板＋手柄（鼠标 + 屏幕手柄）";
             case MLSettings.MODE_ABSOLUTE: return "点哪里就点哪里（鼠标）";
             default: return "跟随设置页";
         }

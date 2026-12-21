@@ -53,6 +53,13 @@ public class MLTouchController implements MLSideBar.Host, MLCustomKeyView.Listen
     private boolean imeWanted;
     private final Runnable imeCheck = this::checkImeShown;
 
+    // Time and battery at the top left
+    private final MLStatusLine statusLine;
+
+    // The PC's own screen (helper on the PC)
+    private MLPcStatus pcStatus;
+    private boolean pcAsked, pcFetching, pcAskAgain, destroyed;
+
     // Gyro aim
     private final MLGyroAim gyroAim;
 
@@ -65,6 +72,10 @@ public class MLTouchController implements MLSideBar.Host, MLCustomKeyView.Listen
         this.streamView = streamView;
         this.mode = mode;
         this.input = input;
+
+        statusLine = new MLStatusLine(activity);
+        parent.addView(statusLine, MLStatusLine.place(activity));
+        statusLineChanged();
 
         buildKeyOverlay();
 
@@ -162,7 +173,8 @@ public class MLTouchController implements MLSideBar.Host, MLCustomKeyView.Listen
         switch (mode) {
             case MLSettings.MODE_NATIVE: return "多点触控";
             case MLSettings.MODE_ABSOLUTE: return "鼠标·点击";
-            case MLSettings.MODE_TRACKPAD: return "鼠标·触控板";
+            case MLSettings.MODE_TRACKPAD: return "触控板";
+            case MLSettings.MODE_TRACKPAD_PAD: return "触控板＋手柄";
             case MLSettings.MODE_KEYS_ACTION: return "按键层（动作）";
             case MLSettings.MODE_KEYS_SHOOTER: return "按键层（射击）";
             default: return "跟随设置页";
@@ -177,6 +189,7 @@ public class MLTouchController implements MLSideBar.Host, MLCustomKeyView.Listen
                 extra = "点一下 = 左键，按住拖动 = 选择文字，两指点 = 右键";
                 break;
             case MLSettings.MODE_TRACKPAD:
+            case MLSettings.MODE_TRACKPAD_PAD:
                 extra = "单指移动鼠标，点一下 = 左键，两指点 = 右键";
                 break;
             default:
@@ -342,6 +355,82 @@ public class MLTouchController implements MLSideBar.Host, MLCustomKeyView.Listen
         input.switchTouchMode(newMode);
     }
 
+    // ---- Time and battery ----
+
+    @Override
+    public void statusLineChanged() {
+        statusLine.refresh(hidden);
+        input.statusLineShown(MLStatusLine.on(activity));
+    }
+
+    // ---- The PC's own screen ----
+
+    @Override
+    public int pcState() {
+        if (pcStatus == null) {
+            return pcAsked ? PC_NO_HELPER : PC_LOADING;
+        }
+        return !pcStatus.helper ? PC_NO_HELPER : pcStatus.screens <= 0 ? PC_NO_SCREEN : PC_READY;
+    }
+
+    @Override
+    public int[] pcSize() {
+        return input.pcSize();
+    }
+
+    private final Runnable pcRefresh = this::refreshPcStatus;
+
+    @Override
+    public void refreshPcStatus() {
+        if (destroyed) {
+            return;
+        }
+        if (pcFetching) {
+            pcAskAgain = true; // one request at a time; the newest state is still wanted
+            return;
+        }
+        pcFetching = true;
+        pcAskAgain = false;
+        input.fetchPcStatus(status -> {
+            pcFetching = false;
+            if (destroyed) {
+                return;
+            }
+            pcAsked = true;
+            if (status != null) {
+                pcStatus = status; // a failed request keeps what we knew
+            }
+            sideBar.pcStatusChanged();
+            if (pcAskAgain) {
+                refreshPcStatus();
+            }
+        });
+    }
+
+    /** Tells the helper on the PC what to do with the PC's screen, and looks what came of it */
+    private void sendPcScreen(boolean on) {
+        int key = !on ? MLPcStatus.KEY_SCREEN_OFF
+                : MLSettings.resFollow(activity) == 2 ? MLPcStatus.KEY_SCREEN_NATIVE : MLPcStatus.KEY_SCREEN_CLIENT;
+        MLKeys.combo(input, 0xA2, 0xA4, 0xA0, key);
+        handler.removeCallbacks(pcRefresh);
+        handler.postDelayed(pcRefresh, 3000);
+    }
+
+    @Override
+    public void setPcScreen(boolean on) {
+        MLSettings.setPcScreenOn(activity, on);
+        sendPcScreen(on);
+    }
+
+    /** Once, when the stream is up. The PC's screen is off by default, so only "on" is sent. */
+    public void onStreamConnected() {
+        handler.postDelayed(() -> {
+            if (MLSettings.pcScreenOn(activity)) {
+                sendPcScreen(true);
+            }
+        }, 2000);
+    }
+
     @Override
     public void handlesChanged() {
         handle.place();
@@ -490,24 +579,42 @@ public class MLTouchController implements MLSideBar.Host, MLCustomKeyView.Listen
 
     private int floatingWidth() {
         int w = parent.getWidth();
-        return parent.getWidth() > parent.getHeight() ? (int) (w * 0.8f) : w;
+        float[] size = MLSettings.kbSize(activity);
+        if (size != null) {
+            return clampWidth(size[0] * w);
+        }
+        return w > parent.getHeight() ? (int) (w * 0.8f) : w;
     }
 
-    private boolean glassDocked() {
-        return MLSettings.kbPosition(activity) == null;
+    private int floatingHeight() {
+        float[] size = MLSettings.kbSize(activity);
+        if (size != null) {
+            return clampHeight(size[1] * parent.getHeight());
+        }
+        return Math.min(parent.getHeight(), glassHeight() + MLGlassKeyboard.gripHeightPx(activity));
+    }
+
+    /** At least 300 dp wide and 170 dp high, at most the screen */
+    private int clampWidth(float w) {
+        return (int) Math.min(parent.getWidth(), Math.max(MLUi.dp(activity, 300), w));
+    }
+
+    private int clampHeight(float h) {
+        return (int) Math.min(parent.getHeight(), Math.max(MLUi.dp(activity, 170), h));
     }
 
     /** Docked at the bottom (default), or floating where it was left */
     private void placeGlass() {
-        int gh = glassHeight();
         float[] pos = MLSettings.kbPosition(activity);
+        glass.setFloating(pos != null);
         if (pos == null) {
+            int gh = glassHeight();
             glass.setTranslationX(0);
             glass.setTranslationY(0);
             glass.setLayoutParams(new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, gh, Gravity.BOTTOM));
         }
         else {
-            int gw = floatingWidth();
+            int gw = floatingWidth(), gh = floatingHeight();
             glass.setLayoutParams(new FrameLayout.LayoutParams(gw, gh, Gravity.TOP | Gravity.START));
             moveGlass(pos[0] * parent.getWidth(), pos[1] * parent.getHeight(), gw, gh);
         }
@@ -526,9 +633,10 @@ public class MLTouchController implements MLSideBar.Host, MLCustomKeyView.Listen
             if (glass == null) {
                 return;
             }
-            int gh = glassHeight(), gw = floatingWidth();
+            int gh = floatingHeight(), gw = floatingWidth();
             FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) glass.getLayoutParams();
             if (lp.gravity != (Gravity.TOP | Gravity.START)) {
+                glass.setFloating(true);
                 // Leaving the bottom dock: float at the top-left corner + translation,
                 // laid out at once so the next finger positions are already right
                 glass.setLayoutParams(new FrameLayout.LayoutParams(gw, gh, Gravity.TOP | Gravity.START));
@@ -548,6 +656,31 @@ public class MLTouchController implements MLSideBar.Host, MLCustomKeyView.Listen
                 MLSettings.setKbPosition(activity, new float[] {
                         glass.getTranslationX() / parent.getWidth(), glass.getTranslationY() / parent.getHeight()});
             }
+        }
+
+        @Override
+        public void onResize(boolean leftCorner, float x, float y) {
+            if (glass == null) {
+                return;
+            }
+            float left = glass.getTranslationX(), top = glass.getTranslationY();
+            float right = left + glass.getWidth();
+            // The top and the other side stay where they are, and nothing leaves the screen
+            int gw = clampWidth(leftCorner ? right - Math.max(0, x) : Math.min(parent.getWidth(), x) - left);
+            int gh = clampHeight(Math.min(parent.getHeight(), y) - top);
+            glass.setLayoutParams(new FrameLayout.LayoutParams(gw, gh, Gravity.TOP | Gravity.START));
+            glass.layout(0, 0, gw, gh);
+            moveGlass(leftCorner ? right - gw : left, top, gw, gh);
+        }
+
+        @Override
+        public void onResizeEnd() {
+            if (glass == null || parent.getWidth() == 0 || parent.getHeight() == 0) {
+                return;
+            }
+            FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) glass.getLayoutParams();
+            MLSettings.setKbSize(activity, lp.width / (float) parent.getWidth(), lp.height / (float) parent.getHeight());
+            onMoveEnd();
         }
 
         @Override
@@ -703,6 +836,7 @@ public class MLTouchController implements MLSideBar.Host, MLCustomKeyView.Listen
         for (MLCustomKeyView v : customViews) {
             v.setVisibility(vis);
         }
+        statusLine.refresh(hide);
         handle.setVisibility(vis);
         kbHandle.setVisibility(!hide && MLSettings.kbHandleOn(activity) ? View.VISIBLE : View.GONE);
     }
@@ -719,6 +853,8 @@ public class MLTouchController implements MLSideBar.Host, MLCustomKeyView.Listen
     }
 
     public void destroy() {
+        destroyed = true;
+        statusLine.stop();
         gyroAim.stop();
         tracker.stop();
         handler.removeCallbacksAndMessages(null);

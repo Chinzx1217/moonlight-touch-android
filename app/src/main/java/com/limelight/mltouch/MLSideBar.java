@@ -51,6 +51,20 @@ public class MLSideBar extends FrameLayout {
         int touchMode();
         /** Switch the control mode live, no reconnect */
         void setTouchMode(int mode);
+
+        // The PC's own screen, as its helper reports it
+        int PC_LOADING = 0;
+        int PC_NO_HELPER = 1;
+        int PC_NO_SCREEN = 2;
+        int PC_READY = 3;
+        int pcState();
+        /** Ask the PC again; pcStatusChanged() follows */
+        void refreshPcStatus();
+        void setPcScreen(boolean on);
+        /** The PC's own resolution (last known, else 1920x1080) */
+        int[] pcSize();
+        /** Time / battery at the top left switched */
+        void statusLineChanged();
     }
 
     private static final int GREEN = Color.rgb(46, 184, 92);
@@ -69,6 +83,9 @@ public class MLSideBar extends FrameLayout {
     // Main page pieces that refresh
     private TextView latency;
     private TextView info;
+    private MLUi.Tile clockChip, batteryChip;
+    private MLUi.Tile pcScreen;
+    private long pcSwitchedAt;
     private MLUi.Tile endTile;
     private boolean endArmed;
 
@@ -162,6 +179,7 @@ public class MLSideBar extends FrameLayout {
         card.animate().translationX(0).setDuration(220).start();
         handler.removeCallbacks(refresh);
         handler.post(refresh);
+        host.refreshPcStatus();
     }
 
     public void close() {
@@ -340,11 +358,36 @@ public class MLSideBar extends FrameLayout {
         head.addView(latency, new LayoutParams(dp(110), dp(26), Gravity.END | Gravity.CENTER_VERTICAL));
         content.addView(head, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(30)));
 
+        // Stream info, and on the right this device's time and battery: a tap keeps that one
+        // at the top left of the picture (lit = kept)
+        LinearLayout infoRow = new LinearLayout(getContext());
+        infoRow.setOrientation(LinearLayout.HORIZONTAL);
         info = text("", 12, Color.argb(153, 255, 255, 255), false);
-        LinearLayout.LayoutParams ilp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        ilp.topMargin = dp(2);
-        ilp.bottomMargin = dp(14);
-        content.addView(info, ilp);
+        info.setSingleLine(true);
+        info.setGravity(Gravity.CENTER_VERTICAL);
+        info.setPadding(0, 0, 0, dp(5));
+        infoRow.addView(info, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f));
+        clockChip = statusChip(MLSettings.clockOn(getContext()));
+        clockChip.setOnClickListener(v -> {
+            boolean on = !MLSettings.clockOn(getContext());
+            MLSettings.setClockOn(getContext(), on);
+            clockChip.setChosen(on);
+            host.statusLineChanged();
+        });
+        batteryChip = statusChip(MLSettings.batteryOn(getContext()));
+        batteryChip.setOnClickListener(v -> {
+            boolean on = !MLSettings.batteryOn(getContext());
+            MLSettings.setBatteryOn(getContext(), on);
+            batteryChip.setChosen(on);
+            host.statusLineChanged();
+        });
+        LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(dp(CLOCK_W), ViewGroup.LayoutParams.MATCH_PARENT);
+        clp.leftMargin = dp(6);
+        infoRow.addView(clockChip, clp);
+        LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(dp(BATTERY_W), ViewGroup.LayoutParams.MATCH_PARENT);
+        blp.leftMargin = dp(6);
+        infoRow.addView(batteryChip, blp);
+        content.addView(infoRow, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(32)));
         updateStatus();
 
         // 操作方式: switch mouse / touch at any time, no reconnect
@@ -352,13 +395,14 @@ public class MLSideBar extends FrameLayout {
         LinearLayout.LayoutParams mlp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         mlp.bottomMargin = dp(6);
         content.addView(modeLabel, mlp);
-        final int[] modes = {MLSettings.MODE_NATIVE, MLSettings.MODE_ABSOLUTE, MLSettings.MODE_TRACKPAD, MLSettings.MODE_KEYS_ACTION};
-        final String[] modeNames = {"多点触控", "鼠标·点击", "鼠标·触控板", "按键层"};
+        final int[] modes = {MLSettings.MODE_NATIVE, MLSettings.MODE_ABSOLUTE, MLSettings.MODE_TRACKPAD,
+                MLSettings.MODE_TRACKPAD_PAD, MLSettings.MODE_KEYS_ACTION};
+        final String[] modeNames = {"多点触控", "鼠标·点击", "触控板", "触控板＋手柄", "按键层"};
         final List<MLUi.Tile> modeTiles = new ArrayList<>();
         int current = host.touchMode();
         for (int i = 0; i < modes.length; i++) {
             final int m = modes[i];
-            final MLUi.Tile t = tile(modeNames[i], 13);
+            final MLUi.Tile t = tile(modeNames[i], 12);
             t.setChosen(m == current || (MLSettings.isKeyLayer(m) && MLSettings.isKeyLayer(current)));
             t.setOnClickListener(v -> {
                 host.setTouchMode(m);
@@ -370,7 +414,7 @@ public class MLSideBar extends FrameLayout {
             });
             modeTiles.add(t);
         }
-        addGrid(modeTiles, 2, 40);
+        addGrid(modeTiles, 3, 40);
         content.addView(MLUi.spacer(getContext(), 6));
 
         List<MLUi.Tile> tiles = new ArrayList<>();
@@ -434,6 +478,26 @@ public class MLSideBar extends FrameLayout {
         handles.setOnClickListener(v -> showHandles());
         tiles.add(handles);
 
+        pcScreen = tile("", 12);
+        pcScreen.setOnClickListener(v -> {
+            // One switch at a time: the key combination must be through before the next one
+            long now = android.os.SystemClock.uptimeMillis();
+            if (now - pcSwitchedAt < 600) {
+                return;
+            }
+            pcSwitchedAt = now;
+            host.setPcScreen(!MLSettings.pcScreenOn(getContext()));
+            pcStatusChanged();
+        });
+        pcStatusChanged();
+        tiles.add(pcScreen);
+
+        MLUi.Tile follow = tile("", 12);
+        follow.setText(icon(follow, "⛶") + "跟随客户端\n分辨率");
+        follow.setChosen(MLSettings.resFollow(getContext()) == 1);
+        follow.setOnClickListener(v -> toggleFollowClient());
+        tiles.add(follow);
+
         addGrid(tiles, 3, 72);
 
         addNote("键盘：长按 = 透明键盘 · 自定义按键：长按 = 编辑");
@@ -456,6 +520,52 @@ public class MLSideBar extends FrameLayout {
         LinearLayout.LayoutParams elp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(48));
         elp.topMargin = dp(16);
         content.addView(endTile, elp);
+    }
+
+    private static final int CLOCK_W = 46, BATTERY_W = 70;
+
+    private MLUi.Tile statusChip(boolean chosen) {
+        MLUi.Tile t = new MLUi.Tile(getContext(), "", 11.5f, 12);
+        t.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 12);
+        t.setSingleLine(true);
+        t.setInsets(dp(2), dp(7)); // 23 dp drawn, 32 dp to touch
+        t.setChosen(chosen);
+        return t;
+    }
+
+    /** The picture in front of a tile's name, left out where the system font does not have it */
+    private static String icon(TextView t, String glyph) {
+        return android.os.Build.VERSION.SDK_INT < 23 || t.getPaint().hasGlyph(glyph) ? glyph + " " : "";
+    }
+
+    /** Brings the 电脑屏幕 tile up to date (new status from the PC, or switched) */
+    public void pcStatusChanged() {
+        if (pcScreen == null) {
+            return;
+        }
+        int state = host.pcState();
+        boolean on = MLSettings.pcScreenOn(getContext());
+        String line;
+        switch (state) {
+            case Host.PC_READY: line = on ? "开" : "关"; break;
+            case Host.PC_NO_SCREEN: line = "没接屏幕"; break;
+            case Host.PC_NO_HELPER: line = "电脑没装助手"; break;
+            default: line = "…"; break;
+        }
+        pcScreen.setText(icon(pcScreen, "🖥") + "电脑屏幕\n" + line);
+        pcScreen.setAvailable(state == Host.PC_READY);
+        pcScreen.setChosen(state == Host.PC_READY && on);
+    }
+
+    /** 跟随客户端分辨率: this device's size, or back to the PC's own; reconnects with the same FPS / bitrate */
+    private void toggleFollowClient() {
+        Context c = getContext();
+        boolean client = MLSettings.resFollow(c) != 1;
+        int[] size = client ? MLSettings.deviceStreamSize(c) : host.pcSize();
+        int[] cur = host.streamInfo();
+        MLSettings.setResFollow(c, client ? 1 : 2);
+        closeNow();
+        host.reconnect(size[0], size[1], cur[2], cur[3]);
     }
 
     private final Runnable disarm = this::disarmEnd;
@@ -498,6 +608,15 @@ public class MLSideBar extends FrameLayout {
         if (info != null) {
             int[] s = host.streamInfo();
             info.setText(String.format(Locale.ROOT, "%d×%d · %d FPS · %.1f Mbps", s[0], s[1], s[2], s[3] / 1000f));
+            // One line beside the chips: smaller letters when it is long
+            float room = card.getLayoutParams().width - dp(14 * 2 + CLOCK_W + BATTERY_W + 6 * 2 + 2);
+            info.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+            float w = info.getPaint().measureText(info.getText().toString());
+            if (w > room && room > 0) {
+                info.setTextSize(TypedValue.COMPLEX_UNIT_PX, info.getTextSize() * room / w);
+            }
+            clockChip.setText(MLStatusLine.clockText());
+            batteryChip.setText(MLStatusLine.batteryText(getContext()));
         }
     }
 
@@ -552,9 +671,10 @@ public class MLSideBar extends FrameLayout {
         pickUltra = MLSettings.ultraLow(c);
 
         int[] dev = MLSettings.deviceStreamSize(c);
+        int[] pc = host.pcSize();
         final Object[][] res = {
                 {"跟随本机\n" + dev[0] + "×" + dev[1], dev[0], dev[1], 1},
-                {"跟随电脑\n1920×1080", 1920, 1080, 2},
+                {"跟随电脑\n" + pc[0] + "×" + pc[1], pc[0], pc[1], 2},
                 {"省电 4:3\n1440×1080", 1440, 1080, 0},
                 {"1024×768", 1024, 768, 0},
                 {"1280×720", 1280, 720, 0},

@@ -39,6 +39,15 @@ public interface MLInput {
     /** The control mode in use (MLSettings.MODE_*, never MODE_FOLLOW) */
     int touchMode();
 
+    /** The time / battery line at the top left is shown: the performance box moves below it */
+    void statusLineShown(boolean on);
+
+    /** Asks the PC helper for the state of the PC's screen (in the background) */
+    void fetchPcStatus(MLPcStatus.Callback callback);
+
+    /** The PC's own resolution (last known, else 1920x1080) */
+    int[] pcSize();
+
     /** Switches the control mode live, no reconnect (any key-layer mode = the key layer used last) */
     void switchTouchMode(int mode);
 }

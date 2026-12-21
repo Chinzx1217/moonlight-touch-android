@@ -4,6 +4,7 @@ import android.annotation.SuppressLint;
 import android.content.Context;
 import android.graphics.Color;
 import android.graphics.drawable.GradientDrawable;
+import android.graphics.drawable.InsetDrawable;
 import android.text.TextUtils;
 import android.util.TypedValue;
 import android.view.Gravity;
@@ -47,6 +48,7 @@ public final class MLUi {
         private boolean chosen;
         private int normalColor = TILE;
         private final float radius;
+        private int insetTop, insetBottom;
 
         public Tile(Context c, String text, float radiusDp, float textSp) {
             super(c);
@@ -72,17 +74,39 @@ public final class MLUi {
             refresh();
         }
 
+        /** Small chips: the drawn part is lower than the part that takes the finger */
+        public void setInsets(int top, int bottom) {
+            insetTop = top;
+            insetBottom = bottom;
+            refresh();
+        }
+
+        /** False = grey and not tappable */
+        public void setAvailable(boolean on) {
+            setEnabled(on);
+            setTextColor(on ? Color.WHITE : Color.argb(90, 255, 255, 255));
+            setAlpha(1f);
+        }
+
         public boolean isChosen() {
             return chosen;
         }
 
         private void refresh() {
-            setBackground(rounded(chosen ? ACCENT : normalColor, radius));
+            GradientDrawable d = rounded(chosen ? ACCENT : normalColor, radius);
+            boolean inset = insetTop != 0 || insetBottom != 0;
+            setBackground(inset ? new InsetDrawable(d, 0, insetTop, 0, insetBottom) : d);
+            if (inset) {
+                setPadding(0, insetTop, 0, insetBottom);
+            }
         }
 
         @SuppressLint("ClickableViewAccessibility")
         @Override
         public boolean onTouchEvent(MotionEvent e) {
+            if (!isEnabled()) {
+                return true;
+            }
             if (e.getActionMasked() == MotionEvent.ACTION_DOWN) {
                 setAlpha(0.6f);
             }

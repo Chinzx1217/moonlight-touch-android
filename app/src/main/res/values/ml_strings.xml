@@ -24,7 +24,8 @@
         <item>按键层：动作游戏</item>
         <item>按键层：射击游戏</item>
         <item>多点触控直传</item>
-        <item>触控板鼠标 + 屏幕手柄</item>
+        <item>触控板</item>
+        <item>触控板＋手柄</item>
         <item>点哪里就点哪里</item>
         <item>跟随设置页</item>
     </string-array>
@@ -34,6 +35,7 @@
         <item>5</item>
         <item>3</item>
         <item>1</item>
+        <item>6</item>
         <item>2</item>
         <item>0</item>
     </string-array>
@@ -66,11 +68,33 @@
     <string name="ml_perf_item_7">性能显示：分辨率 / 码率</string>
 
     <string-array name="ml_res_follow_names">
-        <item>按上面的设置</item>
-        <item>跟随本机屏幕</item>
-        <item>跟随电脑 1920×1080</item>
+        <item>自定义（按原版设置）</item>
+        <item>跟随客户端（本机屏幕）</item>
+        <item>跟随电脑</item>
     </string-array>
     <string-array name="ml_res_follow_values" translatable="false">
+        <item>0</item>
+        <item>1</item>
+        <item>2</item>
+    </string-array>
+
+    <string name="ml_pc_screen_title">电脑屏幕（串流时）</string>
+    <string-array name="ml_pc_screen_names">
+        <item>关掉（默认）</item>
+        <item>同时显示</item>
+    </string-array>
+    <string-array name="ml_pc_screen_values" translatable="false">
+        <item>0</item>
+        <item>1</item>
+    </string-array>
+
+    <string name="ml_audio_out_title">声音播放在</string>
+    <string-array name="ml_audio_out_names">
+        <item>客户端（默认）</item>
+        <item>电脑</item>
+        <item>两边同时</item>
+    </string-array>
+    <string-array name="ml_audio_out_values" translatable="false">
         <item>0</item>
         <item>1</item>
         <item>2</item>

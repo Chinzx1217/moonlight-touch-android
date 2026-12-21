@@ -14,11 +14,13 @@ public final class MLSettings {
 
     // Control modes, same numbers as the iOS version
     public static final int MODE_FOLLOW = 0;       // whatever the settings page says (original behaviour)
-    public static final int MODE_TRACKPAD = 1;     // trackpad mouse + on-screen controller
+    public static final int MODE_TRACKPAD = 1;     // trackpad mouse, no on-screen controller
     public static final int MODE_ABSOLUTE = 2;     // tap = click at that spot
     public static final int MODE_NATIVE = 3;       // real multi-touch passed to the host (Sunshine)
     public static final int MODE_KEYS_ACTION = 4;  // key layer, action game keys
     public static final int MODE_KEYS_SHOOTER = 5; // key layer, shooter keys
+    public static final int MODE_TRACKPAD_PAD = 6; // trackpad mouse + the original on-screen controller
+    private static final int MODE_LAST = MODE_TRACKPAD_PAD;
 
     public static final String EXTRA_MODE = "com.mltouch.TOUCH_MODE";
 
@@ -68,6 +70,18 @@ public final class MLSettings {
         return prefs(c).getBoolean(KEY_CUSTOM_ENABLED, false);
     }
 
+    /** Are there own on-screen keys that need a gamepad on the PC? */
+    public static boolean customPadKeys(Context c) {
+        if (customKeysEnabled(c)) {
+            for (MLCustomKey k : MLCustomKey.load(c)) {
+                if (k.type == MLCustomKey.TYPE_PAD) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
     public static void setCustomKeysEnabled(Context c, boolean on) {
         prefs(c).edit().putBoolean(KEY_CUSTOM_ENABLED, on).apply();
     }
@@ -80,7 +94,7 @@ public final class MLSettings {
         }
         try {
             int m = Integer.parseInt(s);
-            return (m >= MODE_FOLLOW && m <= MODE_KEYS_SHOOTER) ? m : -1;
+            return (m >= MODE_FOLLOW && m <= MODE_LAST) ? m : -1;
         } catch (NumberFormatException e) {
             return -1;
         }
@@ -112,7 +126,7 @@ public final class MLSettings {
         if (mode < 0 && pcUuid != null) {
             mode = lastModeForApp(c, pcUuid, appId);
         }
-        if (mode < MODE_FOLLOW || mode > MODE_KEYS_SHOOTER) {
+        if (mode < MODE_FOLLOW || mode > MODE_LAST) {
             mode = MODE_FOLLOW;
         }
         return mode;
@@ -125,7 +139,7 @@ public final class MLSettings {
     // ---- Side bar / picture settings ----
 
     public static final String KEY_PAD_TYPE = "ml_pad_type";      // "xbox" (default) or "ps"
-    public static final String KEY_RES_FOLLOW = "ml_res_follow";  // "0" settings, "1" this device, "2" the PC (1920x1080)
+    public static final String KEY_RES_FOLLOW = "ml_res_follow";  // "0" settings, "1" this device, "2" the PC (see pcSize)
     public static final String KEY_KEY_ROW = "ml_key_row";        // comma separated Windows keys
     public static final String KEY_HANDLE_LEFT = "ml_handle_left";
     public static final String KEY_HANDLE_Y = "ml_handle_y";
@@ -135,6 +149,79 @@ public final class MLSettings {
     public static final String KEY_KB_HANDLE_Y = "mlKbHandleY";        // fraction, default 0.75
     public static final String KEY_KB_X = "mlKbX";                     // fraction, -1 / absent = docked at the bottom
     public static final String KEY_KB_Y = "mlKbY";
+    public static final String KEY_KB_W = "ml_kb_w";                  // floating size, fractions of the screen
+    public static final String KEY_KB_H = "ml_kb_h";
+    public static final String KEY_KB_LAYOUT = "ml_kb_layout";        // MLKbLayout.FULL / PHONE / SPLIT
+
+    public static int kbLayout(Context c) {
+        return clampInt(prefs(c), KEY_KB_LAYOUT, MLKbLayout.PHONE, MLKbLayout.FULL, MLKbLayout.SPLIT);
+    }
+
+    public static void setKbLayout(Context c, int layout) {
+        prefs(c).edit().putInt(KEY_KB_LAYOUT, layout).apply();
+    }
+
+    /** {width, height} of the floating keyboard as fractions of the screen, or null = never resized */
+    public static float[] kbSize(Context c) {
+        SharedPreferences p = prefs(c);
+        float w = p.getFloat(KEY_KB_W, 0f), h = p.getFloat(KEY_KB_H, 0f);
+        return (w <= 0 || h <= 0) ? null : new float[] {w, h};
+    }
+
+    public static void setKbSize(Context c, float w, float h) {
+        prefs(c).edit().putFloat(KEY_KB_W, w).putFloat(KEY_KB_H, h).apply();
+    }
+
+    // ---- The PC's screen and sound, time and battery ----
+
+    public static final String KEY_PC_SCREEN = "ml_pc_screen";    // "0" off (default), "1" on while streaming
+    public static final String KEY_AUDIO_OUT = "ml_audio_out";    // "0" this device, "1" the PC, "2" both
+    public static final String KEY_CLOCK_ON = "ml_clock_on";
+    public static final String KEY_BATTERY_ON = "ml_battery_on";
+
+    public static final int AUDIO_CLIENT = 0;
+    public static final int AUDIO_PC = 1;
+    public static final int AUDIO_BOTH = 2;
+
+    public static boolean pcScreenOn(Context c) {
+        return "1".equals(prefs(c).getString(KEY_PC_SCREEN, "0"));
+    }
+
+    public static void setPcScreenOn(Context c, boolean on) {
+        prefs(c).edit().putString(KEY_PC_SCREEN, on ? "1" : "0").apply();
+    }
+
+    public static int audioOut(Context c) {
+        String s = prefs(c).getString(KEY_AUDIO_OUT, "0");
+        return "1".equals(s) ? AUDIO_PC : "2".equals(s) ? AUDIO_BOTH : AUDIO_CLIENT;
+    }
+
+    public static boolean clockOn(Context c) {
+        return prefs(c).getBoolean(KEY_CLOCK_ON, false);
+    }
+
+    public static void setClockOn(Context c, boolean on) {
+        prefs(c).edit().putBoolean(KEY_CLOCK_ON, on).apply();
+    }
+
+    public static boolean batteryOn(Context c) {
+        return prefs(c).getBoolean(KEY_BATTERY_ON, false);
+    }
+
+    public static void setBatteryOn(Context c, boolean on) {
+        prefs(c).edit().putBoolean(KEY_BATTERY_ON, on).apply();
+    }
+
+    /** The PC's own resolution as its helper last reported it, else 1920x1080 */
+    public static int[] pcSize(Context c, String pcUuid) {
+        SharedPreferences p = prefs(c);
+        int w = p.getInt("mlPcW." + pcUuid, 0), h = p.getInt("mlPcH." + pcUuid, 0);
+        return (w > 0 && h > 0) ? new int[] {w, h} : new int[] {1920, 1080};
+    }
+
+    public static void setPcSize(Context c, String pcUuid, int w, int h) {
+        prefs(c).edit().putInt("mlPcW." + pcUuid, w).putInt("mlPcH." + pcUuid, h).apply();
+    }
 
     public static boolean kbHandleOn(Context c) {
         return prefs(c).getBoolean(KEY_KB_HANDLE_ON, true);

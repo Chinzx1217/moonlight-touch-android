@@ -104,6 +104,20 @@
             android:entryValues="@array/ml_res_follow_values"
             android:defaultValue="0" />
         <ListPreference
+            android:key="ml_pc_screen"
+            android:title="@string/ml_pc_screen_title"
+            android:summary="%s"
+            android:entries="@array/ml_pc_screen_names"
+            android:entryValues="@array/ml_pc_screen_values"
+            android:defaultValue="0" />
+        <ListPreference
+            android:key="ml_audio_out"
+            android:title="@string/ml_audio_out_title"
+            android:summary="%s"
+            android:entries="@array/ml_audio_out_names"
+            android:entryValues="@array/ml_audio_out_values"
+            android:defaultValue="0" />
+        <ListPreference
             android:key="ml_pad_type"
             android:title="@string/ml_pad_type_title"
             android:summary="%s"

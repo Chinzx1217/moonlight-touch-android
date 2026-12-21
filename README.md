@@ -13,7 +13,8 @@ ML Touch adds touch controls for PC games that have no touch UI, when streaming 
 ## 功能 / Features
 
 - **每次连接选择操作方式 / Control mode picker** at every connection, remembered per app:
-  按键层：动作游戏 / 按键层：射击游戏 / 多点触控直传 / 触控板鼠标 + 屏幕手柄 / 点哪里就点哪里 / 跟随设置页.
+  按键层：动作游戏 / 按键层：射击游戏 / 多点触控直传 / 触控板 / 触控板＋手柄 / 点哪里就点哪里 / 跟随设置页.
+  触控板 is the trackpad mouse alone; 触控板＋手柄 adds the original on-screen gamepad.
 - **多点触控直传 / Native multi-touch**: every finger is sent to the PC as a real touch (needs Sunshine with
   native pen/touch enabled). A banner at stream start says whether the host accepts touch.
   Four fingers open the keyboard.
@@ -22,9 +23,16 @@ ML Touch adds touch controls for PC games that have no touch UI, when streaming 
 - **侧边栏 / Side bar** (all modes): a small handle on the screen edge — swipe inward to open, hold to move it.
   Latency, 键盘 (long-press = see-through keyboard), Win, sticky Alt+Tab, 快捷键 page, 画质 page
   (resolution / FPS / bitrate / gamepad type / 超低延迟模式, apply = reconnect), 自定义按键, 性能显示,
-  陀螺仪瞄准, and 结束串流 (two taps). Back asks before ending the stream.
+  陀螺仪瞄准, 电脑屏幕, 跟随客户端分辨率, and 结束串流 (two taps). Back asks before ending the stream.
+- **时间和电量 / Time and battery** of the phone at the top of the side bar; tap one to keep it at the top left of
+  the picture (off by default, takes no touches).
+- **电脑屏幕 / PC screen**: while streaming, keep the PC's own monitor off or show the same picture on it (side bar
+  tile, and 「电脑屏幕（串流时）」 in the settings). Needs a small helper program on the PC; without it the tile is grey.
+- **跟随客户端分辨率 / Follow the client's resolution**: reconnects with this device's screen size; tap again for the
+  PC's own size (1920×1080 when the PC does not report it).
+- **声音播放在 / Sound output**: 客户端 (default), 电脑, or 两边同时 (from the next connection).
 - **随时切换操作方式 / Switch control mode live**: the side bar's 「操作方式」 row switches between 多点触控,
-  鼠标·点击, 鼠标·触控板 and 按键层 during the stream, without reconnecting.
+  鼠标·点击, 触控板, 触控板＋手柄 and 按键层 during the stream, without reconnecting.
 - **鼠标·点击 / Click mode**: a long press never becomes a right click — hold and drag to select text;
   a two-finger tap is the right click (also in the key layer's click-where-you-tap setting).
 - **键盘 / Keyboards**: the system keyboard with our own editable key row above it, real IME text input
@@ -33,8 +41,10 @@ ML Touch adds touch controls for PC games that have no touch UI, when streaming 
   into the black space when a keyboard covers it. Portrait streaming works.
 - **可移动透明键盘 / Movable see-through keyboard**: drag the bar on top (═══) to move it anywhere,
   「⤓ 贴底」 docks it at the bottom again, 「▾ 收起」 hides it. The position is remembered.
-  Its 「中/英」 key: tap = 中英切换 (a lone Shift tap, for Microsoft Pinyin / Google Pinyin on the PC; type with
-  the PC's IME, its candidate window shows in the stream); long press = 切换电脑输入法 (Win+空格).
+  When floating, drag a bottom corner to resize it; the size is remembered.
+  「布局」 on the bar cycles three layouts: 手机 (default, big keys and a 符号 page), 分离 (two halves for the
+  thumbs, the empty middle belongs to the game) and 完整 (a PC keyboard). A touch between keys goes to the nearest
+  key, and 手机 / 分离 show the pressed character enlarged above the finger.
   High-contrast look (dark keys, white text with shadow) so it stays readable on any picture.
 - **修饰键 / Modifiers**: Shift / Ctrl / Alt / Win on the see-through keyboard and the key row only light up on the
   phone; they reach the PC together with the next key and are let go right after (normal keys can still be

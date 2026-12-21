@@ -211,7 +211,8 @@ public class ControllerHandler implements InputManager.InputDeviceListener, UsbD
         // its initial InputEvent, we will move these from this set onto the
         // currentControllers set which will allow them to properly unplug
         // if they are removed.
-        initialControllers = getAttachedControllerMask(activityContext);
+        // ML Touch: the on-screen controller is not in here, it can come and go (getActiveControllerMask)
+        initialControllers = getAttachedControllerMask(activityContext, false);
 
         // Register ourselves for input device notifications
         inputManager.registerInputDeviceListener(this, null);
@@ -367,7 +368,7 @@ public class ControllerHandler implements InputManager.InputDeviceListener, UsbD
         return device.getKeyboardType() != InputDevice.KEYBOARD_TYPE_ALPHABETIC;
     }
 
-    public static short getAttachedControllerMask(Context context) {
+    public static short getAttachedControllerMask(Context context, boolean onscreenController) {
         int count = 0;
         short mask = 0;
 
@@ -401,7 +402,7 @@ public class ControllerHandler implements InputManager.InputDeviceListener, UsbD
             }
         }
 
-        if (PreferenceConfiguration.readPreferences(context).onscreenController) {
+        if (onscreenController) {
             LimeLog.info("Counting OSC gamepad");
             mask |= 1;
         }
@@ -1078,7 +1079,7 @@ public class ControllerHandler implements InputManager.InputDeviceListener, UsbD
 
     private short getActiveControllerMask() {
         if (prefConfig.multiController) {
-            return (short)(currentControllers | initialControllers | (prefConfig.onscreenController ? 1 : 0));
+            return (short)(currentControllers | initialControllers | (prefConfig.onscreenController || mlExtraPad ? 1 : 0));
         }
         else {
             // Only Player 1 is active with multi-controller disabled
@@ -2800,11 +2801,14 @@ public class ControllerHandler implements InputManager.InputDeviceListener, UsbD
     // ML Touch: state of the custom on-screen gamepad keys, merged into controller 0
     private int mlButtons;
     private byte mlLeftTrigger, mlRightTrigger;
+    // Custom gamepad keys or 手柄体感 use controller 0 without the on-screen controller
+    private boolean mlExtraPad;
 
     public void reportMlState(int buttonFlags, byte leftTrigger, byte rightTrigger) {
         mlButtons = buttonFlags;
         mlLeftTrigger = leftTrigger;
         mlRightTrigger = rightTrigger;
+        mlExtraPad = true;
         mlEnsureDefaultArrival();
         sendControllerInputPacket(defaultContext);
     }
@@ -2857,7 +2861,19 @@ public class ControllerHandler implements InputManager.InputDeviceListener, UsbD
 
     /** Announces the on-screen pad at stream start (so the PC can ask for its motion data) */
     public void mlAnnouncePad() {
+        mlExtraPad = true;
         mlEnsureDefaultArrival();
+    }
+
+    /** The on-screen controller was taken away during the stream: unplug its gamepad on the PC too */
+    public void mlOscGone() {
+        short mask = getActiveControllerMask();
+        if ((mask & 1) != 0) {
+            return; // a real pad, the custom keys or 手柄体感 still use controller 0
+        }
+        conn.sendControllerInput((short) 0, mask, 0, (byte) 0, (byte) 0, (short) 0, (short) 0, (short) 0, (short) 0);
+        mlDefaultArrived = false;
+        mlOwnPad0 = false;
     }
 
     private void mlSetMotion(byte motionType, short reportRateHz) {
@@ -2901,6 +2917,9 @@ public class ControllerHandler implements InputManager.InputDeviceListener, UsbD
                                short leftStickX, short leftStickY,
                                short rightStickX, short rightStickY,
                                byte leftTrigger, byte rightTrigger) {
+        if (!prefConfig.onscreenController) {
+            return; // ML Touch: a late repeat after the on-screen controller was taken away
+        }
         defaultContext.leftStickX = leftStickX;
         defaultContext.leftStickY = leftStickY;
 
